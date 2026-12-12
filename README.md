@@ -1,1 +1,151 @@
-# FAISAL-OPS-HQ
+# Faisal Operations HQ
+
+Private, self-hosted operations app for Curvay, The Drenn, Valden Atelier, and Noa Paris. Phase 1 is the customer-support inbox and the encrypted connections vault. Later phases (product listing, P&L, research, store technician) are visible as previews and do not change any store.
+
+The app runs on your own Vercel project and your own Postgres. It does not depend on a third-party operations SaaS. Gmail, Shopify, PayPal, CJ, Google Ads, and the optional model provider are called with credentials you store yourself.
+
+## What works in Phase 1
+
+- Owner-only Google sign-in. `OWNER_EMAIL` is the only account that can open the HQ. Anyone else gets an Access Denied screen.
+- Demo mode, so you can click through the real UI on Vercel before any keys exist.
+- Store switcher for the four brands, plus adding another store.
+- Three-pane support inbox: urgency queue, editable brand-aware draft, Shopify order context, and an AI command box.
+- Curvay replies in the customer's language (German, Spanish, or English), with an English preview that is not sent. The voice is "we". Size returns offer **110% store credit** with no currency amount. Quality complaints ask for photos. In-transit orders are not treated as returns.
+- The Drenn replies as Jamie from `hello@thedrenn.co.uk`, with delivery reassurance aimed at avoiding chargebacks.
+- Per-store Gmail, Shopify, CJ, and PayPal credentials, plus one shared Google Ads MCC card. Secrets are encrypted with AES-256-GCM and are never returned to the browser.
+
+## Demo mode
+
+Demo mode is on when any of these is true:
+
+- `DEMO_MODE=true`
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are missing
+- `DATABASE_URL` is missing or still the `db.invalid` placeholder
+
+A banner stays on screen. You can switch stores, filter the inbox, edit drafts, run the quick actions, and open the send confirmation. Nothing is emailed, and keys are not written to Postgres. The first `npm install` creates a local `.env` with that placeholder if you do not have one yet.
+
+## Local preview
+
+```bash
+npm install
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). You should land in the Curvay inbox with sample tickets. No database is required for that preview.
+
+## Deploy on Vercel
+
+1. Push this repo and import it in Vercel. Framework preset: Next.js. Install command: `npm install` (the postinstall generates Prisma Client even when `DATABASE_URL` is still empty).
+2. Deploy once with no secrets. The preview banner should appear and the sample inbox should be clickable.
+3. Create a Postgres database (below) and set the env vars in **Project → Settings → Environment Variables**.
+4. Redeploy. Vercel reads env vars at build time, so changing them requires a new deployment.
+5. When Google OAuth and the real database URL are both set, set `DEMO_MODE=false` and redeploy. Only `OWNER_EMAIL` can sign in after that.
+
+### Postgres on Supabase or Neon
+
+**Neon**
+
+1. Create a project and copy the pooled connection string.
+2. Set it as `DATABASE_URL`.
+
+**Supabase**
+
+1. Create a project. In **Connect**, copy the direct connection (host port **5432**) for schema setup.
+2. Set that as `DATABASE_URL` and run the commands below.
+3. For the Vercel runtime you can switch `DATABASE_URL` to the transaction pooler (port **6543**) and append `?pgbouncer=true&connection_limit=1`. Use the direct URL again if you re-run `prisma db push`.
+
+Then, from your machine, with the real `DATABASE_URL` in `.env`:
+
+```bash
+npx prisma db push
+npm run db:seed
+```
+
+The seed loads the same sample tickets as demo mode. Re-running it resets those sample tickets. Stores you added yourself are left in place. The first request against an empty database also loads the sample stores if Curvay is missing.
+
+### Encryption key
+
+```bash
+openssl rand -hex 32
+```
+
+Put the result in `ENCRYPTION_KEY`. It must be 64 hex characters. If you change it later, previously saved credentials cannot be decrypted.
+
+### Owner Google sign-in
+
+This login is only for opening the HQ. It is not the Gmail token used to read or send store mail.
+
+1. In Google Cloud, create an OAuth client of type **Web application**.
+2. Authorized redirect URI: `https://YOUR-DOMAIN/api/auth/callback/google` and, for local, `http://localhost:3000/api/auth/callback/google`.
+3. If the consent screen is in testing, add the owner Gmail as a test user.
+4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `OWNER_EMAIL` to that Gmail.
+5. Set `AUTH_SECRET` from `openssl rand -base64 32`.
+
+### Per-store APIs
+
+Open **Connections & MCC**, pick the store, and save each card. Values are masked after save. Leave a secret field blank to keep the one already stored.
+
+**Gmail (per store)**
+
+1. Enable the Gmail API on the same Google Cloud project, or another one.
+2. Create a refresh token with `access_type=offline` and `prompt=consent`, and these scopes: `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.send`.
+3. The OAuth Playground can issue that token: use your client ID and secret, authorize those two scopes, and exchange the code. Copy the refresh token.
+4. Save client ID, client secret, refresh token, and the sender alias (`hello@curvay.co.uk`, `hello@thedrenn.co.uk`, or the alias for that store).
+5. The alias must be added in Gmail as a "Send mail as" address if it is not the token's primary mailbox.
+6. **Sync inbox now** pulls recent inbox threads. **Test connection** only checks the token.
+
+**Shopify**
+
+1. In the store admin: **Settings → Apps → Develop apps**. Create an app and install it.
+2. Admin API scopes for Phase 1: `read_orders`. Add `read_products` later for the uploader.
+3. Save the `*.myshopify.com` domain and the Admin API access token.
+4. **Test connection** calls the shop endpoint. If Shopify rejects the API version, set `SHOPIFY_API_VERSION` to the current quarterly version (`YYYY-01`, `YYYY-04`, `YYYY-07`, or `YYYY-10`).
+
+**CJ Dropshipping**
+
+Save the API key from the CJ account. It is stored for Phase 2 cost of goods and is not used by the inbox. **Test connection** asks CJ to accept the key.
+
+**PayPal**
+
+Create a REST app in the PayPal developer dashboard. Save the client ID, secret, and Live or Sandbox. **Test connection** requests an access token and does not return it to the browser.
+
+**Google Ads MCC (shared)**
+
+One card for every store:
+
+- Manager account ID, formatted `XXX-XXX-XXXX`
+- Developer token from the Google Ads API center
+- OAuth client and a refresh token with the `https://www.googleapis.com/auth/adwords` scope
+- A child customer ID for each store
+
+Which conversion actions are primary or secondary is configured in the Google Ads UI. This HQ does not change that.
+
+### Optional model
+
+Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. If both are set, OpenAI is used unless `AI_PROVIDER=anthropic`. The command box and **Regenerate draft** then call that provider with the same brand rules. If the model is missing, errors, or breaks a rule (currency amount, "I" on Curvay, origin talk), the HQ uses the built-in policy draft instead.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Local preview |
+| `npm run build` | Generate Prisma Client and build Next.js |
+| `npx tsc --noEmit` | Typecheck |
+| `npm run check` | Policy checks for the support drafts, plus an encryption roundtrip |
+| `npx prisma db push` | Create the tables on Postgres |
+| `npm run db:seed` | Load sample stores and tickets |
+
+## Security
+
+- Store secrets are encrypted before insert. API responses contain masks such as `abc••••yz`, never the token.
+- Send uses the customer address on the ticket and the store's sender alias. The confirmation modal is what gets sent.
+- Demo mode is the only time sign-in is skipped. Do not leave `DEMO_MODE=true` once the owner login works.
+- There is no delete button for stores or campaigns. Sample data uses `@example.com` addresses.
+
+## Layout
+
+- `prisma/schema.prisma` — stores, encrypted connections, shared MCC secret, tickets, messages
+- `prisma/seed.ts` — sample Curvay and The Drenn conversations
+- `src/lib/crypto.ts` — AES-256-GCM
+- `src/lib/drafter.ts` — Curvay and Jamie reply rules
+- `src/app/api` — auth, stores, connections, tickets, Gmail sync/send, Shopify order lookup, AI command

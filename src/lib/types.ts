@@ -1,0 +1,163 @@
+export type BrandKey = "curvay" | "drenn" | "valden" | "noa" | "custom";
+export type Language = "EN" | "DE" | "ES";
+export type Risk = "High" | "Medium" | "Low";
+export type TicketStatus =
+  | "urgent"
+  | "needs_reply"
+  | "return_request"
+  | "waiting"
+  | "resolved";
+export type FinancialStatus = "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED";
+export type FulfillmentStatus = "DELIVERED" | "IN_TRANSIT" | "UNFULFILLED";
+export type WorkspaceId =
+  | "support"
+  | "connections"
+  | "listing"
+  | "pnl"
+  | "research"
+  | "technician";
+export type Provider = "gmail" | "shopify" | "cj" | "paypal";
+export type ConnectionStatus = "UNTESTED" | "CONNECTED" | "ERROR";
+export type StorageKind = "postgres" | "memory" | "none";
+export type PayPalEnvironment = "live" | "sandbox";
+
+export type LineItem = {
+  title: string;
+  variant: string;
+  quantity: number;
+  price: string;
+};
+
+export type OrderSnapshot = {
+  orderNumber: string;
+  orderedAt: string;
+  total: string;
+  currency: string;
+  paymentGateway: string;
+  financialStatus: FinancialStatus;
+  fulfillmentStatus: FulfillmentStatus;
+  carrier: string | null;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  lineItems: LineItem[];
+  riskNotes: string[];
+};
+
+export type MessageDTO = {
+  id: string;
+  direction: "inbound" | "outbound";
+  fromName: string;
+  fromEmail: string;
+  body: string;
+  sentAt: string;
+  gmailId: string | null;
+};
+
+export type TicketDTO = {
+  id: string;
+  storeId: string;
+  customerName: string;
+  customerEmail: string;
+  orderNumber: string;
+  subject: string;
+  language: Language;
+  paymentMethod: string;
+  chargebackRisk: Risk;
+  status: TicketStatus;
+  category: string;
+  draftSubject: string;
+  draftBody: string;
+  draftTranslation: string | null;
+  draftLanguage: Language;
+  lastMessageAt: string;
+  updatedAt: string;
+  order: OrderSnapshot;
+  messages: MessageDTO[];
+};
+
+export type TicketRecord = TicketDTO & {
+  gmailThreadId: string | null;
+};
+
+export type StoreDTO = {
+  id: string;
+  name: string;
+  slug: string;
+  brandKey: BrandKey;
+  senderAlias: string;
+  adsCustomerId: string | null;
+};
+
+export type ConnectionFields = {
+  senderAlias: string | null;
+  domain: string | null;
+  environment: PayPalEnvironment | null;
+  clientIdMasked: string | null;
+  accessTokenMasked: string | null;
+  apiKeyMasked: string | null;
+  hasClientSecret: boolean;
+  hasRefreshToken: boolean;
+  hasAccessToken: boolean;
+  hasApiKey: boolean;
+};
+
+export type ConnectionPublic = {
+  provider: Provider;
+  status: ConnectionStatus;
+  lastTestedAt: string | null;
+  lastError: string | null;
+  storage: StorageKind;
+  fields: ConnectionFields;
+};
+
+export type MccPublic = {
+  status: ConnectionStatus;
+  lastTestedAt: string | null;
+  lastError: string | null;
+  storage: StorageKind;
+  managerAccountId: string | null;
+  clientIdMasked: string | null;
+  hasClientSecret: boolean;
+  hasDeveloperToken: boolean;
+  hasRefreshToken: boolean;
+};
+
+export type GmailSecret = {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+  senderAlias: string;
+};
+
+export type ShopifySecret = {
+  domain: string;
+  accessToken: string;
+};
+
+export type CjSecret = {
+  apiKey: string;
+};
+
+export type PayPalSecret = {
+  clientId: string;
+  clientSecret: string;
+  environment: PayPalEnvironment;
+};
+
+export type MccSecret = {
+  managerAccountId: string;
+  developerToken: string;
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+};
+
+export const BRAND_KEYS: BrandKey[] = ["curvay", "drenn", "valden", "noa", "custom"];
+export const PROVIDERS: Provider[] = ["gmail", "shopify", "cj", "paypal"];
+export const TICKET_STATUSES: TicketStatus[] = [
+  "urgent",
+  "needs_reply",
+  "return_request",
+  "waiting",
+  "resolved",
+];
