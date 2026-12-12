@@ -8,8 +8,7 @@ export function cn(...parts: Array<string | false | null | undefined>) {
 export const ACCENT: Record<BrandKey, string> = {
   curvay: "bg-rose-500",
   drenn: "bg-emerald-500",
-  valden: "bg-amber-500",
-  noa: "bg-indigo-500",
+  blank19: "bg-zinc-900",
   custom: "bg-slate-400",
 };
 

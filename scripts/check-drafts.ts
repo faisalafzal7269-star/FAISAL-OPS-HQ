@@ -37,13 +37,19 @@ for (const ticket of data.tickets) {
       throw new Error(`In-transit guard missing on ${ticket.id}`);
     }
   }
-  if (ticket.category === "size_return" && ticket.order.fulfillmentStatus === "DELIVERED" && ticket.status !== "resolved" && ticket.status !== "waiting") {
+  if (
+    ticket.storeId === "store_curvay" &&
+    ticket.category === "size_return" &&
+    ticket.order.fulfillmentStatus === "DELIVERED" &&
+    ticket.status !== "resolved" &&
+    ticket.status !== "waiting"
+  ) {
     if (!ticket.draftBody.includes("110%")) throw new Error(`Size return is missing 110% on ${ticket.id}`);
   }
 }
 
 const languages: Language[] = ["EN", "DE", "ES"];
-const brandKeys: BrandKey[] = ["curvay", "valden", "noa", "custom"];
+const brandKeys: BrandKey[] = ["curvay", "blank19", "custom"];
 for (const brandKey of brandKeys) {
   for (const language of languages) {
     const ctx: DraftContext = {
@@ -99,6 +105,27 @@ if (!credited.refused.includes("origin") || !credited.refused.includes("amount")
 const rewritten = composeDraft(ctx, credited.flags);
 if (/asian sizing|€|£\d/i.test(rewritten.draft) || !rewritten.draft.includes("110%") || !rewritten.draft.toLowerCase().includes("still in transit")) {
   throw new Error("Chip rewrite did not keep the in-transit credit rules.");
+}
+
+const names = data.stores.map((store) => store.name);
+if (names.includes("Valden Atelier") || names.includes("Noa Paris") || names.length !== 3) {
+  throw new Error(`Store roster is wrong: ${names.join(", ")}`);
+}
+const marcus = data.tickets.find((ticket) => ticket.id === "tck_marcus_hoodie");
+const aaliyah = data.tickets.find((ticket) => ticket.id === "tck_aaliyah_transit");
+if (!marcus || marcus.order.currency !== "USD" || marcus.draftBody.includes("110%") || !/exchange/i.test(marcus.draftBody)) {
+  throw new Error("BLANK19 size ticket should be a USD exchange without 110% credit.");
+}
+if (
+  !aaliyah ||
+  aaliyah.order.currency !== "USD" ||
+  !aaliyah.draftBody.toLowerCase().includes("still in transit") ||
+  aaliyah.draftBody.includes("order stopped")
+) {
+  throw new Error("BLANK19 delivery ticket should warn that it is in transit without treating it as a cancellation.");
+}
+if (data.stores.find((store) => store.id === "store_blank19")?.shopDomain !== "blank19-t3p1nd4r.myshopify.com") {
+  throw new Error("BLANK19 Shopify domain is missing.");
 }
 
 console.log("Draft policy checks passed.");

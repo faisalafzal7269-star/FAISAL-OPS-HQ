@@ -142,6 +142,9 @@ function mapStore(row: {
   slug: string;
   brandKey: string;
   senderAlias: string;
+  website?: string;
+  currency?: string;
+  shopDomain?: string | null;
   adsCustomerId: string | null;
 }): StoreDTO {
   const brandKey = (BRAND_KEYS as string[]).includes(row.brandKey) ? (row.brandKey as BrandKey) : "custom";
@@ -151,6 +154,9 @@ function mapStore(row: {
     slug: row.slug,
     brandKey,
     senderAlias: row.senderAlias,
+    website: row.website ?? "",
+    currency: row.currency ?? "GBP",
+    shopDomain: row.shopDomain ?? null,
     adsCustomerId: row.adsCustomerId,
   };
 }
@@ -266,6 +272,9 @@ export async function createStore(input: {
     slug: `${slugify(name)}-${randomBytes(2).toString("hex")}`,
     brandKey: input.brandKey,
     senderAlias,
+    website: "",
+    currency: "USD",
+    shopDomain: null,
     adsCustomerId: null,
   };
   const saved = await useDb(async (db) => {

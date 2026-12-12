@@ -41,7 +41,9 @@ function systemPrompt(ctx: DraftContext): string {
     "- For a quality complaint, ask for clear photos of the item and the label before promising a remedy.",
     ctx.brandKey === "drenn"
       ? "- Voice: Jamie at The Drenn, email hello@thedrenn.co.uk. Warm, first person, proactive, and explicit that a payment dispute is unnecessary because Jamie is handling it."
-      : "- Voice: first person plural (we / wir / nosotros). Never use I, ich, yo, soy, estoy, puedo, or quiero. Sign as the brand team.",
+      : ctx.brandKey === "blank19"
+        ? "- Voice: first person plural for BLANK19, a US streetwear store billed in USD. Size problems are exchanges. Do not offer 110% store credit unless the operator explicitly asked for that. Never quote a new dollar amount."
+        : "- Voice: first person plural (we / wir / nosotros). Never use I, ich, yo, soy, estoy, puedo, or quiero. Sign as the brand team.",
     "- Reply in the requested language. Keep the customer's order number.",
     `Brand: ${ctx.storeName}. Sender: ${ctx.senderAlias}.`,
   ].join("\n");
