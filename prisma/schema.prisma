@@ -1,0 +1,93 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Store {
+  id            String       @id
+  name          String
+  slug          String       @unique
+  brandKey      String
+  senderAlias   String
+  adsCustomerId String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  connections   Connection[]
+  tickets       Ticket[]
+}
+
+model Connection {
+  id           String    @id @default(cuid())
+  storeId      String
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  provider     String
+  ciphertext   String
+  iv           String
+  authTag      String
+  meta         Json?
+  status       String    @default("UNTESTED")
+  lastTestedAt DateTime?
+  lastError    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([storeId, provider])
+}
+
+/// Global secrets shared by every store. Phase 1 uses id "google_ads_mcc".
+model SharedSecret {
+  id           String    @id
+  ciphertext   String
+  iv           String
+  authTag      String
+  meta         Json?
+  status       String    @default("UNTESTED")
+  lastTestedAt DateTime?
+  lastError    String?
+  updatedAt    DateTime  @updatedAt
+}
+
+model Ticket {
+  id               String    @id
+  storeId          String
+  store            Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  gmailThreadId    String?
+  customerName     String
+  customerEmail    String
+  orderNumber      String
+  subject          String
+  language         String
+  paymentMethod    String
+  chargebackRisk   String
+  status           String
+  category         String
+  draftSubject     String
+  draftBody        String    @db.Text
+  draftTranslation String?   @db.Text
+  draftLanguage    String
+  lastMessageAt    DateTime
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  orderSnapshot    Json
+  messages         Message[]
+
+  @@index([storeId, lastMessageAt])
+}
+
+model Message {
+  id        String   @id
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  direction String
+  fromName  String
+  fromEmail String
+  body      String   @db.Text
+  sentAt    DateTime
+  gmailId   String?
+
+  @@index([ticketId, sentAt])
+}
