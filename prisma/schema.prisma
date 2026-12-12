@@ -13,6 +13,9 @@ model Store {
   slug          String       @unique
   brandKey      String
   senderAlias   String
+  website       String   @default("")
+  currency      String   @default("GBP")
+  shopDomain    String?
   adsCustomerId String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt

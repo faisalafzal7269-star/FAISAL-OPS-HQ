@@ -12,6 +12,9 @@ export async function seedDatabase(prisma: PrismaClient) {
         slug: store.slug,
         brandKey: store.brandKey,
         senderAlias: store.senderAlias,
+        website: store.website,
+        currency: store.currency,
+        shopDomain: store.shopDomain,
         adsCustomerId: store.adsCustomerId,
       },
       update: {
@@ -19,9 +22,22 @@ export async function seedDatabase(prisma: PrismaClient) {
         slug: store.slug,
         brandKey: store.brandKey,
         senderAlias: store.senderAlias,
+        website: store.website,
+        currency: store.currency,
+        shopDomain: store.shopDomain,
       },
     });
   }
+
+  await prisma.store.deleteMany({
+    where: {
+      OR: [
+        { id: { in: ["store_valden", "store_noa"] } },
+        { slug: { in: ["valden-atelier", "noa-paris"] } },
+        { brandKey: { in: ["valden", "noa"] } },
+      ],
+    },
+  });
 
   for (const ticket of data.tickets) {
     const messageData = ticket.messages.map((message) => ({
@@ -69,6 +85,16 @@ export async function seedDatabase(prisma: PrismaClient) {
 }
 
 export async function ensureDemoSeed(prisma: PrismaClient) {
-  const existing = await prisma.store.findUnique({ where: { id: "store_curvay" } });
-  if (!existing) await seedDatabase(prisma);
+  await prisma.store.deleteMany({
+    where: {
+      OR: [
+        { id: { in: ["store_valden", "store_noa"] } },
+        { slug: { in: ["valden-atelier", "noa-paris"] } },
+        { brandKey: { in: ["valden", "noa"] } },
+      ],
+    },
+  });
+  const curvay = await prisma.store.findUnique({ where: { id: "store_curvay" } });
+  const blank19 = await prisma.store.findUnique({ where: { id: "store_blank19" } });
+  if (!curvay || !blank19) await seedDatabase(prisma);
 }

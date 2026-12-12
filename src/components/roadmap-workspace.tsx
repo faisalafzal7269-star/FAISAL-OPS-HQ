@@ -28,7 +28,7 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections">, { phase: str
   research: {
     phase: "Phase 3",
     title: "Product research",
-    body: "A private shortlist for new products: supplier notes, landed cost, and which of the four brands it belongs to.",
+    body: "A private shortlist for new products: supplier notes, landed cost, and which store it belongs to.",
     points: ["No marketplace scraping in Phase 1.", "Research stays inside this HQ, next to the store it would be listed on."],
   },
   technician: {

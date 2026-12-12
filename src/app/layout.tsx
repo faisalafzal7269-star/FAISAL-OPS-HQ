@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Faisal Operations HQ",
-  description: "Private multi-brand operations for Curvay, The Drenn, Valden Atelier, and Noa Paris.",
+  description: "Private multi-brand operations for Curvay, The Drenn, and BLANK19.",
   robots: { index: false, follow: false },
 };
 

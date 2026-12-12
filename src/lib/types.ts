@@ -1,4 +1,4 @@
-export type BrandKey = "curvay" | "drenn" | "valden" | "noa" | "custom";
+export type BrandKey = "curvay" | "drenn" | "blank19" | "custom";
 export type Language = "EN" | "DE" | "ES";
 export type Risk = "High" | "Medium" | "Low";
 export type TicketStatus =
@@ -85,6 +85,9 @@ export type StoreDTO = {
   slug: string;
   brandKey: BrandKey;
   senderAlias: string;
+  website: string;
+  currency: string;
+  shopDomain: string | null;
   adsCustomerId: string | null;
 };
 
@@ -152,7 +155,7 @@ export type MccSecret = {
   refreshToken: string;
 };
 
-export const BRAND_KEYS: BrandKey[] = ["curvay", "drenn", "valden", "noa", "custom"];
+export const BRAND_KEYS: BrandKey[] = ["curvay", "drenn", "blank19", "custom"];
 export const PROVIDERS: Provider[] = ["gmail", "shopify", "cj", "paypal"];
 export const TICKET_STATUSES: TicketStatus[] = [
   "urgent",

@@ -10,6 +10,9 @@ export function defaultStores(): StoreDTO[] {
       slug: "curvay",
       brandKey: "curvay",
       senderAlias: "hello@curvay.co.uk",
+      website: "curvay.com",
+      currency: "GBP",
+      shopDomain: null,
       adsCustomerId: null,
     },
     {
@@ -18,22 +21,20 @@ export function defaultStores(): StoreDTO[] {
       slug: "the-drenn",
       brandKey: "drenn",
       senderAlias: "hello@thedrenn.co.uk",
+      website: "thedrenn.co.uk",
+      currency: "GBP",
+      shopDomain: null,
       adsCustomerId: null,
     },
     {
-      id: "store_valden",
-      name: "Valden Atelier",
-      slug: "valden-atelier",
-      brandKey: "valden",
-      senderAlias: "studio@valdenatelier.com",
-      adsCustomerId: null,
-    },
-    {
-      id: "store_noa",
-      name: "Noa Paris",
-      slug: "noa-paris",
-      brandKey: "noa",
-      senderAlias: "bonjour@noaparis.com",
+      id: "store_blank19",
+      name: "BLANK19",
+      slug: "blank19",
+      brandKey: "blank19",
+      senderAlias: "hello@blank19.com",
+      website: "blank19.com",
+      currency: "USD",
+      shopDomain: "blank19-t3p1nd4r.myshopify.com",
       adsCustomerId: null,
     },
   ];
@@ -109,8 +110,9 @@ function finish(seed: SeedInput, store: StoreDTO): TicketRecord {
 
 export function buildDemoDataset(): { stores: StoreDTO[]; tickets: TicketRecord[] } {
   const stores = defaultStores();
-  const curvay = stores[0];
-  const drenn = stores[1];
+  const curvay = stores.find((store) => store.id === "store_curvay")!;
+  const drenn = stores.find((store) => store.id === "store_drenn")!;
+  const blank19 = stores.find((store) => store.id === "store_blank19")!;
 
   const lenaAt = hoursAgo(5);
   const martaAt = hoursAgo(0.4);
@@ -122,6 +124,8 @@ export function buildDemoDataset(): { stores: StoreDTO[]; tickets: TicketRecord[
   const priyaThanks = hoursAgo(70);
   const sophieAt = hoursAgo(3);
   const oliverAt = hoursAgo(0.7);
+  const marcusAt = hoursAgo(1.2);
+  const aaliyahAt = hoursAgo(0.5);
 
   const tickets: TicketRecord[] = [
     finish(
@@ -461,6 +465,94 @@ export function buildDemoDataset(): { stores: StoreDTO[]; tickets: TicketRecord[
         ],
       },
       drenn,
+    ),
+    finish(
+      {
+        id: "tck_marcus_hoodie",
+        storeId: blank19.id,
+        customerName: "Marcus Reed",
+        customerEmail: "marcus.reed@example.com",
+        orderNumber: "BL-4418",
+        subject: "Hoodie fits small — BL-4418",
+        language: "EN",
+        paymentMethod: "Shopify Payments",
+        chargebackRisk: "Medium",
+        status: "return_request",
+        category: "size_return",
+        lastMessageAt: marcusAt,
+        order: {
+          orderNumber: "BL-4418",
+          orderedAt: hoursAgo(24 * 6),
+          total: "78.00",
+          currency: "USD",
+          paymentGateway: "Shopify Payments",
+          financialStatus: "PAID",
+          fulfillmentStatus: "DELIVERED",
+          carrier: "USPS",
+          trackingNumber: "DEMO4418",
+          trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=DEMO4418",
+          lineItems: [{ title: "Box Logo Heavyweight Hoodie", variant: "Size L / Black", quantity: 1, price: "78.00" }],
+          riskNotes: [
+            "Delivered size exchange on BLANK19. Offer another size, not Curvay’s 110% store credit.",
+            "Keep the reply in USD and do not quote a new charge.",
+          ],
+        },
+        messages: [
+          {
+            id: "msg_marcus_1",
+            direction: "inbound",
+            fromName: "Marcus Reed",
+            fromEmail: "marcus.reed@example.com",
+            sentAt: marcusAt,
+            body: "Hey,\n\nthe Box Logo hoodie from BL-4418 just landed and the L is tight across the chest. I need an XL.\n\nCan you swap it?\n\nMarcus Reed",
+          },
+        ],
+      },
+      blank19,
+    ),
+    finish(
+      {
+        id: "tck_aaliyah_transit",
+        storeId: blank19.id,
+        customerName: "Aaliyah Brooks",
+        customerEmail: "aaliyah.brooks@example.com",
+        orderNumber: "BL-4382",
+        subject: "Tee still not here",
+        language: "EN",
+        paymentMethod: "PayPal",
+        chargebackRisk: "High",
+        status: "needs_reply",
+        category: "delivery",
+        lastMessageAt: aaliyahAt,
+        order: {
+          orderNumber: "BL-4382",
+          orderedAt: hoursAgo(24 * 5),
+          total: "42.00",
+          currency: "USD",
+          paymentGateway: "PayPal",
+          financialStatus: "PAID",
+          fulfillmentStatus: "IN_TRANSIT",
+          carrier: "UPS",
+          trackingNumber: "DEMO4382",
+          trackingUrl: "https://www.ups.com/track?tracknum=DEMO4382",
+          lineItems: [{ title: "Archive Graphic Tee", variant: "Size M / White", quantity: 1, price: "42.00" }],
+          riskNotes: [
+            "PayPal and still in transit. Do not start a return or quote a refund amount.",
+            "BLANK19 orders are USD. Shopify admin is blank19-t3p1nd4r.myshopify.com.",
+          ],
+        },
+        messages: [
+          {
+            id: "msg_aaliyah_1",
+            direction: "inbound",
+            fromName: "Aaliyah Brooks",
+            fromEmail: "aaliyah.brooks@example.com",
+            sentAt: aaliyahAt,
+            body: "Hi,\n\norder BL-4382 has said in transit for days and the tee still is not here.\n\nIf it does not move today I am opening a PayPal case.\n\nAaliyah Brooks",
+          },
+        ],
+      },
+      blank19,
     ),
   ];
 

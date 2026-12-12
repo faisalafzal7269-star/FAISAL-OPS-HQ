@@ -250,8 +250,7 @@ function teamName(ctx: DraftContext, language: Language): string {
     return "Curvay Customer Care";
   }
   if (ctx.brandKey === "drenn") return "The Drenn";
-  if (ctx.brandKey === "valden") return "Valden Atelier";
-  if (ctx.brandKey === "noa") return "Noa Paris";
+  if (ctx.brandKey === "blank19") return "BLANK19";
   return ctx.storeName;
 }
 
@@ -270,7 +269,18 @@ function render(ctx: DraftContext, flags: DraftFlags): string {
   if (bundle.intro) parts.push(bundle.intro);
   if (flags.warmer) parts.push(bundle.warmer);
 
-  if (ctx.category === "size_return") parts.push(bundle.size(ctx.orderNumber));
+  if (ctx.category === "size_return") {
+    parts.push(bundle.size(ctx.orderNumber));
+    if (ctx.brandKey === "blank19" && !flags.credit) {
+      parts.push(
+        flags.language === "DE"
+          ? "Schreiben Sie uns die gewünschte Größe, dann organisieren wir einen Umtausch."
+          : flags.language === "ES"
+            ? "Dinos la talla que necesitas y organizamos un cambio."
+            : "Tell us the size you need and we will arrange an exchange.",
+      );
+    }
+  }
   else if (ctx.category === "quality") parts.push(bundle.quality(ctx.orderNumber));
   else if (ctx.category === "cancellation" || ctx.category === "in_transit_cancel") {
     parts.push(bundle.cancelAsk(ctx.orderNumber));
@@ -304,7 +314,7 @@ export function defaultFlags(input: {
   return {
     language: input.language,
     warmer: input.brandKey === "drenn",
-    credit: input.category === "size_return" && !inTransit,
+    credit: input.brandKey === "curvay" && input.category === "size_return" && !inTransit,
     photos: input.category === "quality",
     transit: inTransit || input.category === "delivery" || input.category === "in_transit_cancel",
     cancellation: input.category === "cancellation",

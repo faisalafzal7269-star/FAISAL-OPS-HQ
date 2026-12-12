@@ -45,6 +45,7 @@ export function ConnectionsWorkspace({
             <ConnectionCard
               key={connection.provider}
               storeId={store.id}
+              suggestedDomain={store.shopDomain}
               connection={connection}
               onReload={onReload}
               onNotify={onNotify}
@@ -60,12 +61,14 @@ export function ConnectionsWorkspace({
 
 function ConnectionCard({
   storeId,
+  suggestedDomain,
   connection,
   onReload,
   onNotify,
   onSync,
 }: {
   storeId: string;
+  suggestedDomain: string | null;
   connection: ConnectionPublic;
   onReload: () => Promise<void>;
   onNotify: (message: string, tone?: "ok" | "warn") => void;
@@ -79,10 +82,10 @@ function ConnectionCard({
     setForm({
       environment: connection.fields.environment ?? "sandbox",
       senderAlias: connection.fields.senderAlias ?? "",
-      domain: connection.fields.domain ?? "",
+      domain: connection.fields.domain || (connection.provider === "shopify" ? suggestedDomain ?? "" : ""),
     });
     setResult(connection.lastError);
-  }, [connection, storeId]);
+  }, [connection, storeId, suggestedDomain]);
 
   function set(key: string, value: string) {
     setForm((current) => ({ ...current, [key]: value }));

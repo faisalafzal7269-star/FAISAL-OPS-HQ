@@ -31,7 +31,16 @@ const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof I
   { id: "technician", label: "Store Technician", phase: "Phase 3", icon: Wrench },
 ];
 
-const CACHE_KEY = "faisal-ops-hq-v1";
+const CACHE_KEY = "faisal-ops-hq-v2";
+
+function storeLine(store: { website: string; senderAlias: string }) {
+  return store.website ? `${store.website} · ${store.senderAlias}` : store.senderAlias;
+}
+
+function keepStore(store: StoreDTO) {
+  const retired = new Set(["store_valden", "store_noa", "valden-atelier", "noa-paris", "valden", "noa"]);
+  return !retired.has(store.id) && !retired.has(store.slug) && !retired.has(store.brandKey);
+}
 
 type Toast = { id: number; message: string; tone: "ok" | "warn" };
 type Cache = { tickets?: TicketDTO[]; stores?: StoreDTO[]; activeId?: string };
@@ -50,12 +59,12 @@ function mergeTickets(server: TicketDTO[], local: TicketDTO[]) {
     const current = map.get(ticket.id);
     if (!current || ticket.updatedAt > current.updatedAt) map.set(ticket.id, ticket);
   }
-  return [...map.values()];
+  return [...map.values()].filter((ticket) => ticket.storeId !== "store_valden" && ticket.storeId !== "store_noa");
 }
 
 function mergeStores(server: StoreDTO[], local: StoreDTO[]) {
-  const map = new Map(server.map((store) => [store.id, store]));
-  for (const store of local) if (!map.has(store.id)) map.set(store.id, store);
+  const map = new Map(server.filter(keepStore).map((store) => [store.id, store]));
+  for (const store of local) if (keepStore(store) && !map.has(store.id)) map.set(store.id, store);
   return [...map.values()];
 }
 
@@ -246,7 +255,7 @@ export function OpsApp({
                 <span className={cn("h-2.5 w-2.5 rounded-full", active ? ACCENT[active.brandKey] : "bg-slate-300")} />
                 <span>
                   <span className="block text-sm font-medium text-slate-950">{active?.name ?? "No store"}</span>
-                  <span className="block text-[11px] text-slate-500">{active?.senderAlias}</span>
+                  <span className="block text-[11px] text-slate-500">{active ? storeLine(active) : ""}</span>
                 </span>
                 <ChevronDown className="h-4 w-4 text-slate-400" />
               </button>
@@ -261,8 +270,12 @@ export function OpsApp({
                     >
                       <span className={cn("mt-1.5 h-2.5 w-2.5 rounded-full", ACCENT[store.brandKey])} />
                       <span>
-                        <span className="block text-sm font-medium text-slate-900">{store.name}</span>
-                        <span className="block text-xs text-slate-500">{store.senderAlias}</span>
+                        <span className="block text-sm font-medium text-slate-900">
+                          {store.name}
+                          <span className="ml-2 text-[11px] font-normal text-slate-400">{store.currency}</span>
+                        </span>
+                        <span className="block text-xs text-slate-500">{storeLine(store)}</span>
+                        {store.shopDomain && <span className="block text-[11px] text-slate-400">{store.shopDomain}</span>}
                       </span>
                     </button>
                   ))}
@@ -425,8 +438,7 @@ function AddStoreModal({ onClose, onCreated }: { onClose: () => void; onCreated:
           >
             <option value="curvay">Curvay</option>
             <option value="drenn">The Drenn</option>
-            <option value="valden">Valden Atelier</option>
-            <option value="noa">Noa Paris</option>
+            <option value="blank19">BLANK19</option>
             <option value="custom">Other</option>
           </select>
         </label>

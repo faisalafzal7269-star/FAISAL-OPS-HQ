@@ -1,6 +1,6 @@
 # Faisal Operations HQ
 
-Private, self-hosted operations app for Curvay, The Drenn, Valden Atelier, and Noa Paris. Phase 1 is the customer-support inbox and the encrypted connections vault. Later phases (product listing, P&L, research, store technician) are visible as previews and do not change any store.
+Private, self-hosted operations app for Curvay (`curvay.com`), The Drenn (`thedrenn.co.uk`), and BLANK19 (`blank19.com`). Phase 1 is the customer-support inbox and the encrypted connections vault. Later phases (product listing, P&L, research, store technician) are visible as previews and do not change any store.
 
 The app runs on your own Vercel project and your own Postgres. It does not depend on a third-party operations SaaS. Gmail, Shopify, PayPal, CJ, Google Ads, and the optional model provider are called with credentials you store yourself.
 
@@ -8,10 +8,11 @@ The app runs on your own Vercel project and your own Postgres. It does not depen
 
 - Owner-only Google sign-in. `OWNER_EMAIL` is the only account that can open the HQ. Anyone else gets an Access Denied screen.
 - Demo mode, so you can click through the real UI on Vercel before any keys exist.
-- Store switcher for the four brands, plus adding another store.
+- Store switcher for Curvay, The Drenn, and BLANK19, plus adding another store.
 - Three-pane support inbox: urgency queue, editable brand-aware draft, Shopify order context, and an AI command box.
 - Curvay replies in the customer's language (German, Spanish, or English), with an English preview that is not sent. The voice is "we". Size returns offer **110% store credit** with no currency amount. Quality complaints ask for photos. In-transit orders are not treated as returns.
 - The Drenn replies as Jamie from `hello@thedrenn.co.uk`, with delivery reassurance aimed at avoiding chargebacks.
+- BLANK19 is the US streetwear store (`blank19.com`, `hello@blank19.com`, Shopify admin `blank19-t3p1nd4r.myshopify.com`). Demo orders are in USD. Size issues are exchanges, not Curvay’s 110% store credit.
 - Per-store Gmail, Shopify, CJ, and PayPal credentials, plus one shared Google Ads MCC card. Secrets are encrypted with AES-256-GCM and are never returned to the browser.
 
 ## Demo mode
@@ -61,7 +62,7 @@ npx prisma db push
 npm run db:seed
 ```
 
-The seed loads the same sample tickets as demo mode. Re-running it resets those sample tickets. Stores you added yourself are left in place. The first request against an empty database also loads the sample stores if Curvay is missing.
+The seed loads the same sample tickets as demo mode, including BLANK19’s USD streetwear orders, and removes Valden Atelier and Noa Paris if an earlier seed created them. Re-running it resets the sample tickets. Stores you added yourself are left in place. The first request against a database that is missing Curvay or BLANK19 loads the sample stores.
 
 ### Encryption key
 

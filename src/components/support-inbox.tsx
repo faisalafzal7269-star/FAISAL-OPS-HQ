@@ -421,7 +421,7 @@ export function SupportInbox({
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                     AI draft · {draftLanguage}
-                    {store.brandKey === "curvay" ? " · Curvay rules" : store.brandKey === "drenn" ? " · Jamie" : ""}
+                    {store.brandKey === "curvay" ? " · Curvay rules" : store.brandKey === "drenn" ? " · Jamie" : store.brandKey === "blank19" ? " · BLANK19" : ""}
                   </p>
                   {translation && (
                     <button type="button" className="text-xs font-medium text-indigo-700" onClick={() => setShowEnglish((value) => !value)}>
