@@ -6,8 +6,15 @@ import type { DisputeSummary } from "@/lib/disputes";
 import { Button, api, cn } from "./ui";
 
 type Address = { name?: string | null; address1?: string | null; address2?: string | null; city?: string | null; province?: string | null; zip?: string | null; country?: string | null; phone?: string | null };
+type HqDraft = {
+  caseNote?: string;
+  tracking?: { number?: string; url?: string; status?: string; delivered?: boolean; events?: Array<{ at?: string; status?: string }> };
+  fields?: Record<string, string>;
+};
+
 type DisputeDetail = {
   id: string;
+  hqDraft?: HqDraft | null;
   status?: string | null;
   type?: string | null;
   evidenceDueBy?: string | null;
@@ -109,8 +116,12 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
 
   function fillForm(dispute: DisputeDetail) {
     const evidence = dispute.disputeEvidence || {};
+    const draft = dispute.hqDraft?.fields || {};
     const next: Record<string, string> = {};
-    for (const [key] of FIELDS) next[key] = String((evidence as Record<string, unknown>)[key] || "");
+    for (const [key] of FIELDS) {
+      const fromDraft = draft[key];
+      next[key] = fromDraft || String((evidence as Record<string, unknown>)[key] || "");
+    }
     setFields(next);
   }
 
@@ -124,6 +135,23 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
       setConfirmSubmit(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not open the dispute.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDraft() {
+    if (!detail) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/disputes/draft", {
+        method: "POST",
+        body: JSON.stringify({ storeId, disputeId: detail.id, fields }),
+      });
+      setNotice("Draft saved in HQ. It has not been sent to Shopify.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not store the draft.");
     } finally {
       setBusy(false);
     }
@@ -231,8 +259,26 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
                 </ul>
                 {!!evidence?.disputeFileUploads?.length && <p className="mt-2 text-xs text-slate-500">{evidence.disputeFileUploads.length} evidence file{evidence.disputeFileUploads.length === 1 ? "" : "s"} already attached.</p>}
               </div>
-              <form className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-slate-200" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-                <h3 className="text-sm font-semibold text-slate-950">Evidence</h3>
+              {detail.hqDraft && (
+                <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
+                  <h3 className="text-sm font-semibold text-slate-950">HQ draft</h3>
+                  <p className="mt-1 text-sm text-slate-700">{detail.hqDraft.caseNote}</p>
+                  {detail.hqDraft.tracking && (
+                    <p className="mt-2 text-sm text-slate-700">
+                      {detail.hqDraft.tracking.status} · {detail.hqDraft.tracking.number} · {detail.hqDraft.tracking.delivered ? "Delivered" : "Not delivered"}
+                      {detail.hqDraft.tracking.url ? ` · ${detail.hqDraft.tracking.url}` : ""}
+                    </p>
+                  )}
+                  <ul className="mt-1 text-xs text-slate-500">
+                    {(detail.hqDraft.tracking?.events || []).map((event) => (
+                      <li key={`${event.at}-${event.status}`}>{event.at} {event.status}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <form className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-slate-200" onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
+                <h3 className="text-sm font-semibold text-slate-950">Evidence draft</h3>
+                <p className="text-sm text-slate-500">Saving here keeps the draft in HQ. It does not send anything to Shopify.</p>
                 {detail.evidenceAccess && <p className="text-sm text-amber-800">{detail.evidenceAccess}</p>}
                 {FIELDS.map(([key, label]) => (
                   <label key={key} className="block text-xs font-medium text-slate-600">
@@ -245,7 +291,8 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
                   </label>
                 ))}
                 <div className="flex flex-wrap gap-2">
-                  <Button type="submit" disabled={busy || evidence?.submitted || !evidence?.id}>Save evidence</Button>
+                  <Button type="submit" disabled={busy || !detail.hqDraft}>Save draft in HQ</Button>
+                  <Button type="button" disabled={busy || evidence?.submitted || !evidence?.id} onClick={() => void save()}>Save evidence</Button>
                   <Button type="button" variant="danger" disabled={busy || evidence?.submitted || !evidence?.id} onClick={() => setConfirmSubmit(true)}>Submit evidence</Button>
                 </div>
                 {confirmSubmit && (

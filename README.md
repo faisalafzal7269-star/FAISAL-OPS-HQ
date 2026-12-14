@@ -110,7 +110,7 @@ New apps are created in the [Dev Dashboard](https://dev.shopify.com). Shopify no
 
 The three stores already have domains filled in when the column is empty: Curvay `thecurvay.myshopify.com`, The Drenn `thedrenn-cnftwdyz.myshopify.com`, BLANK19 `blank19-t3p1nd4r.myshopify.com`.
 
-Grant `read_orders` for the inbox. Add `read_products` later for the uploader. **Test connection** loads the shop name and reports how many scopes the new token includes.
+Grant `read_orders` for the inbox, and `read_products` for the uploader. Dispute evidence also needs `read_shopify_payments_dispute_evidences` and `write_shopify_payments_dispute_evidences`. Those are set on the app version in the Dev Dashboard, then approved once on each store. HQ does not send a scope list when it exchanges the client credentials, and it does not rotate the client secret. **Test connection** loads the shop name and reports how many scopes the new token includes.
 
 A legacy custom app can still use a permanent Admin API access token in the optional field. If that token is saved, it is used instead of the client-credentials exchange.
 

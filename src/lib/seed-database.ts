@@ -52,6 +52,19 @@ const APP_COLUMNS = [
     CONSTRAINT "TechnicianProposal_pkey" PRIMARY KEY ("id")
   )`,
   `CREATE INDEX IF NOT EXISTS "TechnicianProposal_storeId_status_idx" ON "TechnicianProposal"("storeId", "status")`,
+  `CREATE TABLE IF NOT EXISTS "DisputeDraft" (
+    "id" TEXT NOT NULL,
+    "storeId" TEXT NOT NULL,
+    "disputeId" TEXT NOT NULL,
+    "orderName" TEXT NOT NULL,
+    "fields" JSONB NOT NULL,
+    "tracking" JSONB NOT NULL,
+    "caseNote" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "DisputeDraft_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "DisputeDraft_storeId_disputeId_key" ON "DisputeDraft"("storeId", "disputeId")`,
 ];
 
 let columnsReady = false;
