@@ -3,7 +3,7 @@
 import type { WorkspaceId } from "@/lib/types";
 import { Pill } from "./ui";
 
-const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research">, { phase: string; title: string; body: string; points: string[] }> = {
+const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician">, { phase: string; title: string; body: string; points: string[] }> = {
   listing: {
     phase: "Phase 2",
     title: "Product listing",
@@ -14,15 +14,9 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" |
       "The Shopify token saved under Connections is the same one this uploader will use.",
     ],
   },
-  technician: {
-    phase: "Phase 3",
-    title: "Store technician",
-    body: "Checks across the Shopify stores: theme, policy pages, and tracking scripts, with a plain list of what needs a human.",
-    points: ["Read-only in the first version of this workspace.", "It will use the same per-store Shopify connection."],
-  },
 };
 
-export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research"> }) {
+export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician"> }) {
   const page = COPY[workspace];
   return (
     <div className="h-full overflow-y-auto px-6 py-6">

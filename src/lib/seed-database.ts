@@ -30,6 +30,28 @@ const APP_COLUMNS = [
     CONSTRAINT "UploadJob_pkey" PRIMARY KEY ("id")
   )`,
   `CREATE INDEX IF NOT EXISTS "UploadJob_status_createdAt_idx" ON "UploadJob"("status", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS "TechnicianMessage" (
+    "id" TEXT NOT NULL,
+    "storeId" TEXT NOT NULL,
+    "role" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "TechnicianMessage_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "TechnicianMessage_storeId_createdAt_idx" ON "TechnicianMessage"("storeId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS "TechnicianProposal" (
+    "id" TEXT NOT NULL,
+    "storeId" TEXT NOT NULL,
+    "kind" TEXT NOT NULL,
+    "summary" TEXT NOT NULL,
+    "diff" TEXT NOT NULL,
+    "payload" JSONB NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "result" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "TechnicianProposal_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "TechnicianProposal_storeId_status_idx" ON "TechnicianProposal"("storeId", "status")`,
 ];
 
 let columnsReady = false;
