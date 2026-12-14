@@ -3,7 +3,7 @@
 import type { WorkspaceId } from "@/lib/types";
 import { Pill } from "./ui";
 
-const COPY: Record<Exclude<WorkspaceId, "support" | "connections">, { phase: string; title: string; body: string; points: string[] }> = {
+const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl">, { phase: string; title: string; body: string; points: string[] }> = {
   listing: {
     phase: "Phase 2",
     title: "Product listing",
@@ -12,17 +12,6 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections">, { phase: str
       "Paste a Sheet URL and map columns: title, vendor, SKU, price, compare-at, images, tags, description.",
       "Push only to the store selected in the header.",
       "The Shopify token saved under Connections is the same one this uploader will use.",
-    ],
-  },
-  pnl: {
-    phase: "Phase 2",
-    title: "P&L and COGS",
-    body: "Contribution margin per order from Shopify revenue, CJ product quotes, Zhu’s pricing rules, and Google Ads spend from the MCC child accounts.",
-    points: [
-      "Revenue and refunds come from Shopify orders.",
-      "Product cost comes from CJ quotes, using the encrypted CJ key.",
-      "Zhu’s pricing rules will be an editable table: rule, condition, formula, notes. None are loaded in Phase 1.",
-      "Ad spend is pulled per child customer ID on the MCC card.",
     ],
   },
   research: {
@@ -39,7 +28,7 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections">, { phase: str
   },
 };
 
-export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections"> }) {
+export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl"> }) {
   const page = COPY[workspace];
   return (
     <div className="h-full overflow-y-auto px-6 py-6">
@@ -54,27 +43,6 @@ export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId
             </li>
           ))}
         </ul>
-        {workspace === "pnl" && (
-          <div className="mt-5 overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Rule</th>
-                  <th className="px-3 py-2 font-medium">Condition</th>
-                  <th className="px-3 py-2 font-medium">Formula</th>
-                  <th className="px-3 py-2 font-medium">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
-                    Zhu’s pricing rules will live here. Phase 1 does not invent or apply them.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
         <p className="mt-4 text-sm text-slate-500">This workspace is a preview. Nothing here can spend money or change a store.</p>
       </div>
     </div>

@@ -269,6 +269,36 @@ async function shopifyRequest(domain: string, token: string, path: string) {
   );
 }
 
+export async function shopifyAdminGet(storeId: string, secret: ShopifySecret, path: string) {
+  return shopifyGet(storeId, secret, path);
+}
+
+export async function shopifyGraphql(storeId: string, secret: ShopifySecret, query: string) {
+  const issued = await getShopifyToken(storeId, secret);
+  if (!issued.ok) return { ok: false as const, status: 401, json: null, errorText: issued.message };
+  const send = (token: string) =>
+    requestJson(
+      `https://${secret.domain}/admin/api/${shopifyVersion()}/graphql.json`,
+      {
+        method: "POST",
+        headers: {
+          "X-Shopify-Access-Token": token,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ query }),
+      },
+      [token, secret.clientSecret, secret.accessToken],
+    );
+  let result = await send(issued.token);
+  const canRefresh = !staticToken(secret) && Boolean(secret.clientId && secret.clientSecret);
+  if (result.status === 401 && canRefresh) {
+    const refreshed = await getShopifyToken(storeId, secret, { force: true });
+    if (refreshed.ok) result = await send(refreshed.token);
+  }
+  return result;
+}
+
 async function shopifyGet(storeId: string, secret: ShopifySecret, path: string) {
   const issued = await getShopifyToken(storeId, secret);
   if (!issued.ok) return { ok: false, status: 401, json: null, errorText: issued.message };
