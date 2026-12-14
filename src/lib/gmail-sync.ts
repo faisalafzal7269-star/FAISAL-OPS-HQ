@@ -292,6 +292,9 @@ export async function syncGmailBatch(
       : [];
   const threadIds = [...new Set(messages.map((message) => message.threadId).filter((id): id is string => Boolean(id)))];
   const threads = await loadThreads(token.accessToken, mailbox, store, threadIds);
+  if (threadIds.length && !threads.length) {
+    return { ok: false, message: "Gmail returned thread ids but none could be read. The cursor was left in place." };
+  }
   const next =
     list.json && typeof list.json === "object" && "nextPageToken" in list.json
       ? String((list.json as { nextPageToken?: string }).nextPageToken || "")
@@ -327,33 +330,51 @@ async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO
     signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
-  if (!response.ok) {
-    const threads: GmailThreadImport[] = [];
-    for (const threadId of threadIds.slice(0, 8)) {
-      const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=metadata`);
-      if (!result.ok || !result.json || typeof result.json !== "object") continue;
-      const rawMessages =
-        "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)
-          ? ((result.json as { messages: Array<Record<string, unknown>> }).messages)
-          : [];
-      const parsed = threadFromGmail(store, mailbox, threadId, rawMessages);
-      if (parsed) threads.push(parsed);
-    }
-    return threads;
+  const headerBoundary = /boundary="?([^";]+)"?/i.exec(response.headers.get("content-type") || "")?.[1];
+  const threads = response.ok ? parseBatchThreads(text, headerBoundary || boundary, mailbox, store) : [];
+  if (threads.length) return threads;
+  const fallback: GmailThreadImport[] = [];
+  for (const threadId of threadIds.slice(0, 10)) {
+    const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=full`);
+    if (!result.ok || !result.json || typeof result.json !== "object") continue;
+    const rawMessages =
+      "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)
+        ? ((result.json as { messages: Array<Record<string, unknown>> }).messages)
+        : [];
+    const parsed = threadFromGmail(store, mailbox, threadId, rawMessages);
+    if (parsed) fallback.push(parsed);
   }
-  const threads: GmailThreadImport[] = [];
-  const chunks = text.split(new RegExp(`--${boundary}`));
-  for (const chunk of chunks) {
-    const jsonStart = chunk.indexOf("{");
-    if (jsonStart === -1) continue;
-    try {
-      const json = JSON.parse(chunk.slice(jsonStart)) as { id?: string; messages?: Array<Record<string, unknown>> };
-      if (!json.id || !json.messages) continue;
-      const parsed = threadFromGmail(store, mailbox, json.id, json.messages);
-      if (parsed) threads.push(parsed);
-    } catch {
-      continue;
+  return fallback;
+}
+
+function firstJsonObject(chunk: string): { id?: string; messages?: Array<Record<string, unknown>> } | null {
+  const start = chunk.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  for (let index = start; index < chunk.length; index += 1) {
+    const char = chunk[index];
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(chunk.slice(start, index + 1)) as { id?: string; messages?: Array<Record<string, unknown>> };
+        } catch {
+          return null;
+        }
+      }
     }
+  }
+  return null;
+}
+
+function parseBatchThreads(text: string, boundary: string, mailbox: string, store: StoreDTO): GmailThreadImport[] {
+  const threads: GmailThreadImport[] = [];
+  for (const chunk of text.split(`--${boundary}`)) {
+    const json = firstJsonObject(chunk);
+    if (!json?.id || !json.messages) continue;
+    const parsed = threadFromGmail(store, mailbox, json.id, json.messages);
+    if (parsed) threads.push(parsed);
   }
   return threads;
 }
