@@ -98,12 +98,22 @@ export function SupportInbox({
     [storeTickets, filter, query],
   );
   const selected = storeTickets.find((ticket) => ticket.id === selectedId) ?? null;
-
-  useEffect(() => {
-    setFilter("all");
-    setQuery("");
-    setMobilePane("queue");
-  }, [store.id]);
+  const draftTicketId = selected?.id ?? "";
+  const [draftSource, setDraftSource] = useState(draftTicketId);
+  if (draftSource !== draftTicketId) {
+    setDraftSource(draftTicketId);
+    setDraft(selected?.draftBody ?? "");
+    setTranslation(selected?.draftTranslation ?? null);
+    setDraftLanguage(selected?.draftLanguage ?? "EN");
+    setSubject(selected?.draftSubject ?? "");
+    setApplied([]);
+    setNotice(null);
+    setShowEnglish(false);
+    setCommand("");
+    setConfirmSend(false);
+    setOrderMode(null);
+    setOrderNote(null);
+  }
 
   useEffect(() => {
     setSelectedId((current) => {
@@ -114,22 +124,7 @@ export function SupportInbox({
   }, [store.id, tickets]);
 
   useEffect(() => {
-    const ticket = tickets.find((item) => item.id === selectedId);
-    if (!ticket) return;
-    setDraft(ticket.draftBody);
-    setTranslation(ticket.draftTranslation);
-    setDraftLanguage(ticket.draftLanguage);
-    setSubject(ticket.draftSubject);
-    setApplied([]);
-    setNotice(null);
-    setShowEnglish(false);
-    setCommand("");
-    // Load the stored draft only when the conversation changes, so a Shopify refresh cannot wipe an edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
-
-  useEffect(() => {
-    if (!selected) return;
+    if (!selected || selected.storeId !== store.id) return;
     let cancelled = false;
     const params = new URLSearchParams({
       storeId: store.id,

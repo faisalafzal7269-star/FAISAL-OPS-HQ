@@ -118,6 +118,28 @@ export function defaultGmailAlias(store: { id: string; brandKey: string; senderA
   return store.senderAlias;
 }
 
+/** Alias already saved for this store. Never a value typed for a different store. */
+export function senderAliasForStore(
+  store: { id: string; brandKey: string; senderAlias: string },
+  savedAlias?: string | null,
+): string {
+  const saved = savedAlias?.trim() ?? "";
+  if (saved) return saved;
+  const onStore = store.senderAlias.trim();
+  if (onStore) return onStore;
+  return defaultGmailAlias(store);
+}
+
+export function aliasOwnedByAnotherStore(
+  alias: string,
+  storeId: string,
+  stores: Array<{ id: string; senderAlias: string }>,
+): boolean {
+  const wanted = alias.trim().toLowerCase();
+  if (!wanted) return false;
+  return stores.some((item) => item.id !== storeId && item.senderAlias.trim().toLowerCase() === wanted);
+}
+
 /** Resolve a stored Gmail row. App-client connections read the HQ OAuth client from the environment. */
 export function resolveStoredGmail(record: Record<string, string> | null | undefined): GmailSecret | null {
   if (!record?.refreshToken?.trim()) return null;
