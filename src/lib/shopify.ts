@@ -9,9 +9,11 @@ type TokenCacheEntry = {
   token: string;
   expiresAt: number;
   scope: string;
+  mintedAt: number;
 };
 
 const memoryTokens = new Map<string, TokenCacheEntry>();
+const tokenExchange = new Map<string, Promise<{ ok: true; token: string; scope: string | null } | { ok: false; message: string }>>();
 
 export function shopifyCredentialsReady(secret: { domain?: string; accessToken?: string; clientId?: string; clientSecret?: string } | null): boolean {
   if (!secret?.domain) return false;
@@ -29,7 +31,12 @@ function parseCache(raw: string | undefined): TokenCacheEntry | null {
   try {
     const parsed = JSON.parse(raw) as Partial<TokenCacheEntry>;
     if (!parsed.token || typeof parsed.expiresAt !== "number") return null;
-    return { token: parsed.token, expiresAt: parsed.expiresAt, scope: parsed.scope ?? "" };
+    return {
+      token: parsed.token,
+      expiresAt: parsed.expiresAt,
+      scope: parsed.scope ?? "",
+      mintedAt: typeof parsed.mintedAt === "number" ? parsed.mintedAt : parsed.expiresAt - 86399 * 1000,
+    };
   } catch {
     return null;
   }
@@ -75,6 +82,7 @@ async function exchangeClientCredentials(secret: ShopifySecret): Promise<{ ok: t
         token: body.access_token,
         expiresAt: Date.now() + expiresIn * 1000,
         scope: body.scope ?? "",
+        mintedAt: Date.now(),
       },
     };
   } catch {
@@ -95,6 +103,23 @@ async function persistTokenCache(storeId: string, secret: ShopifySecret, entry: 
   }
 }
 
+async function readFreshToken(storeId: string, secret: ShopifySecret): Promise<{ ok: true; token: string; scope: string | null } | null> {
+  const memory = memoryTokens.get(storeId);
+  if (memory && cacheIsFresh(memory)) return { ok: true, token: memory.token, scope: memory.scope };
+  const stored = parseCache(secret.tokenCache);
+  if (stored && cacheIsFresh(stored)) {
+    memoryTokens.set(storeId, stored);
+    return { ok: true, token: stored.token, scope: stored.scope };
+  }
+  const saved = await readProviderSecret(storeId, "shopify");
+  const fromDb = parseCache(saved?.tokenCache);
+  if (fromDb && cacheIsFresh(fromDb)) {
+    memoryTokens.set(storeId, fromDb);
+    return { ok: true, token: fromDb.token, scope: fromDb.scope };
+  }
+  return null;
+}
+
 export async function getShopifyToken(
   storeId: string,
   secret: ShopifySecret,
@@ -104,28 +129,33 @@ export async function getShopifyToken(
   if (legacy) return { ok: true, token: legacy, scope: null };
 
   if (!options?.force) {
-    const memory = memoryTokens.get(storeId);
-    if (memory && cacheIsFresh(memory)) return { ok: true, token: memory.token, scope: memory.scope };
-    const stored = parseCache(secret.tokenCache);
-    if (stored && cacheIsFresh(stored)) {
-      memoryTokens.set(storeId, stored);
-      return { ok: true, token: stored.token, scope: stored.scope };
-    }
-    const saved = await readProviderSecret(storeId, "shopify");
-    const fromDb = parseCache(saved?.tokenCache);
-    if (fromDb && cacheIsFresh(fromDb)) {
-      memoryTokens.set(storeId, fromDb);
-      return { ok: true, token: fromDb.token, scope: fromDb.scope };
-    }
+    const cached = await readFreshToken(storeId, secret);
+    if (cached) return cached;
   } else {
+    const recent = memoryTokens.get(storeId);
+    if (recent && cacheIsFresh(recent) && Date.now() - recent.mintedAt < 10 * 60 * 1000) {
+      return { ok: true, token: recent.token, scope: recent.scope };
+    }
     memoryTokens.delete(storeId);
   }
 
-  const exchanged = await exchangeClientCredentials(secret);
-  if (!exchanged.ok) return exchanged;
-  memoryTokens.set(storeId, exchanged.entry);
-  await persistTokenCache(storeId, secret, exchanged.entry);
-  return { ok: true, token: exchanged.entry.token, scope: exchanged.entry.scope };
+  const pending = tokenExchange.get(storeId);
+  if (pending) return pending;
+  const job = (async () => {
+    const again = await readFreshToken(storeId, secret);
+    if (again && !options?.force) return again;
+    const exchanged = await exchangeClientCredentials(secret);
+    if (!exchanged.ok) return exchanged;
+    memoryTokens.set(storeId, exchanged.entry);
+    await persistTokenCache(storeId, secret, exchanged.entry);
+    return { ok: true as const, token: exchanged.entry.token, scope: exchanged.entry.scope || null };
+  })();
+  tokenExchange.set(storeId, job);
+  try {
+    return await job;
+  } finally {
+    tokenExchange.delete(storeId);
+  }
 }
 
 export function shopifyVersion(): string {
@@ -260,7 +290,7 @@ function shopName(json: unknown, fallback: string): string {
 
 export async function testShopify(storeId: string, secret: ShopifySecret): Promise<{ ok: boolean; message: string }> {
   try {
-    const issued = await getShopifyToken(storeId, secret, { force: !staticToken(secret) });
+    const issued = await getShopifyToken(storeId, secret);
     if (!issued.ok) return issued;
     const result = await shopifyGet(storeId, secret, "shop.json");
     if (!result.ok) {
