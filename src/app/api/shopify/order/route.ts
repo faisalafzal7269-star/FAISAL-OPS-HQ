@@ -50,13 +50,18 @@ export async function GET(request: Request) {
       });
     }
     const paymentMethod = mapGateway([live.order.paymentGateway]);
+    const handle = (store.shopDomain || secret!.domain || "").replace(/\.myshopify\.com$/, "");
+    const order = {
+      ...live.order,
+      adminUrl: handle ? `https://admin.shopify.com/store/${handle}/orders?query=${encodeURIComponent(live.order.orderNumber)}` : live.order.adminUrl,
+    };
     if (ticket) {
-      await updateTicket(ticket.id, { order: live.order, paymentMethod });
+      await updateTicket(ticket.id, { order, paymentMethod });
     }
     return jsonOk({
       mode: "live",
       message: "Loaded from Shopify.",
-      order: live.order,
+      order,
       paymentMethod,
     });
   } catch (error) {
