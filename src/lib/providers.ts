@@ -86,6 +86,18 @@ export function loginCustomerIdForStore(
   return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
+export function customerIdsFromResourceNames(names: string[]): string[] {
+  return names
+    .map((name) => name.replace(/^customers\//, "").replace(/\D/g, ""))
+    .filter((id) => id.length === 10);
+}
+
+/** Use the MCC header only when this token cannot see the child account directly. */
+export function loginHeaderForCustomer(customerId: string, accessibleIds: string[], mccLoginId: string): string {
+  if (accessibleIds.includes(customerId)) return "";
+  return mccLoginId.replace(/\D/g, "");
+}
+
 function googleAdsHeaders(accessToken: string, developerToken: string, loginCustomerId: string): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
@@ -128,11 +140,9 @@ export async function testStoreGoogleAds(input: {
   });
   if (!token.ok) return token;
   const version = googleAdsVersion();
-  const loginDigits = (input.loginCustomerId || "").replace(/\D/g, "");
+  const mccDigits = (input.loginCustomerId || "").replace(/\D/g, "");
   const listHeaders = googleAdsHeaders(token.accessToken, input.developerToken || "", "");
-  const searchHeaders = googleAdsHeaders(token.accessToken, input.developerToken || "", loginDigits);
   const secrets = [token.accessToken, input.developerToken, input.clientSecret, input.refreshToken];
-  const loginNote = loginDigits ? `login-customer-id=${loginDigits}` : "login-customer-id=none";
   try {
     const listed = await requestJson(
       `https://googleads.googleapis.com/${version}/customers:listAccessibleCustomers`,
@@ -142,13 +152,18 @@ export async function testStoreGoogleAds(input: {
     if (!listed.ok) {
       return {
         ok: false,
-        message: `${googleAdsError(listed.status, listed.json, listed.errorText)} Request: GET /${version}/customers:listAccessibleCustomers ${loginNote} was not sent on this call.`,
+        message: `${googleAdsError(listed.status, listed.json, listed.errorText)} Request: GET /${version}/customers:listAccessibleCustomers login-customer-id=none.`,
       };
     }
     const names =
       listed.json && typeof listed.json === "object" && "resourceNames" in listed.json
         ? ((listed.json as { resourceNames?: string[] }).resourceNames ?? [])
         : [];
+    const accessible = customerIdsFromResourceNames(names);
+    const loginDigits = loginHeaderForCustomer(customerId, accessible, mccDigits);
+    const searchHeaders = googleAdsHeaders(token.accessToken, input.developerToken || "", loginDigits);
+    const loginNote = loginDigits ? `login-customer-id=${loginDigits}` : "login-customer-id=none";
+    const accessNote = `Accessible customers: ${accessible.join(", ") || "none"}.`;
     const query = await requestJson(
       `https://googleads.googleapis.com/${version}/customers/${customerId}/googleAds:search`,
       {
@@ -164,7 +179,7 @@ export async function testStoreGoogleAds(input: {
     if (!query.ok) {
       return {
         ok: false,
-        message: `${googleAdsError(query.status, query.json, query.errorText)} Request: POST /${version}/customers/${customerId}/googleAds:search ${loginNote}.`,
+        message: `${accessNote} ${googleAdsError(query.status, query.json, query.errorText)} Request: POST /${version}/customers/${customerId}/googleAds:search ${loginNote}.`,
       };
     }
     const row =
@@ -177,7 +192,7 @@ export async function testStoreGoogleAds(input: {
     const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai" }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
     return {
       ok: true,
-      message: `Google Ads account ${account}. ${names.length} accessible customer${names.length === 1 ? "" : "s"}. Yesterday's cost ${spend}.`,
+      message: `Google Ads account ${account}. ${accessNote} Yesterday's cost ${spend}. Request: POST /${version}/customers/${customerId}/googleAds:search ${loginNote}.`,
       spend: { date: yesterday, amount: Number(spend) },
     };
   } catch {
