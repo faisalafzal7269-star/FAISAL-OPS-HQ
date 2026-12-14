@@ -118,6 +118,7 @@ export type ConnectionPublic = {
   status: ConnectionStatus;
   lastTestedAt: string | null;
   lastError: string | null;
+  lastTestMessage: string | null;
   storage: StorageKind;
   fields: ConnectionFields;
 };

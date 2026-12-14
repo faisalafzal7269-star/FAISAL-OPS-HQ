@@ -35,6 +35,7 @@ type MemorySecret = {
   status: ConnectionStatus;
   lastTestedAt: string | null;
   lastError: string | null;
+  lastTestMessage: string | null;
   updatedAt: string;
 };
 
@@ -682,6 +683,7 @@ function emptyConnection(provider: Provider, store: StoreDTO | null): Connection
     status: "UNTESTED",
     lastTestedAt: null,
     lastError: null,
+    lastTestMessage: null,
     storage: "none",
     fields: blankFields(provider, store),
   };
@@ -690,13 +692,32 @@ function emptyConnection(provider: Provider, store: StoreDTO | null): Connection
 function presentSecret(
   provider: Provider,
   store: StoreDTO | null,
-  row: { ciphertext: string; iv: string; authTag: string; plaintext?: Record<string, string> | null; status: string; lastTestedAt: Date | string | null; lastError: string | null },
+  row: {
+    ciphertext: string;
+    iv: string;
+    authTag: string;
+    plaintext?: Record<string, string> | null;
+    status: string;
+    lastTestedAt: Date | string | null;
+    lastError: string | null;
+    meta?: unknown;
+    lastTestMessage?: string | null;
+  },
   storage: StorageKind,
 ): ConnectionPublic {
   const lastTestedAt =
     row.lastTestedAt instanceof Date
       ? row.lastTestedAt.toISOString()
       : row.lastTestedAt;
+  const meta =
+    row.meta && typeof row.meta === "object" && !Array.isArray(row.meta)
+      ? (row.meta as { lastTestMessage?: unknown })
+      : null;
+  const lastTestMessage =
+    (typeof row.lastTestMessage === "string" && row.lastTestMessage) ||
+    (typeof meta?.lastTestMessage === "string" && meta.lastTestMessage) ||
+    row.lastError ||
+    null;
   try {
     const secret = row.plaintext ?? decryptJson<Record<string, string>>(row);
     return {
@@ -704,6 +725,7 @@ function presentSecret(
       status: asStatus(row.status),
       lastTestedAt,
       lastError: row.lastError,
+      lastTestMessage,
       storage,
       fields: fieldsFromSecret(provider, secret, store),
     };
@@ -713,6 +735,7 @@ function presentSecret(
       status: "ERROR",
       lastTestedAt,
       lastError: "Saved credentials could not be decrypted. Check ENCRYPTION_KEY.",
+      lastTestMessage: "Saved credentials could not be decrypted. Check ENCRYPTION_KEY.",
       storage,
       fields: blankFields(provider, store),
     };
@@ -802,6 +825,7 @@ export async function writeProviderSecret(
     status: existing?.status ?? "UNTESTED",
     lastTestedAt: existing?.lastTestedAt ?? null,
     lastError: null,
+    lastTestMessage: existing?.lastTestMessage ?? null,
     updatedAt: new Date().toISOString(),
   };
   if (existing) Object.assign(existing, next);
@@ -812,12 +836,22 @@ export async function writeProviderSecret(
 export async function markProviderTest(storeId: string, provider: Provider, ok: boolean, message: string) {
   const status: ConnectionStatus = ok ? "CONNECTED" : "ERROR";
   const tested = new Date();
+  const text = clip(message, 500);
   const saved = await useDb(async (db) => {
     const existing = await db.connection.findUnique({ where: { storeId_provider: { storeId, provider } } });
     if (!existing) return false;
+    const previousMeta =
+      existing.meta && typeof existing.meta === "object" && !Array.isArray(existing.meta)
+        ? (existing.meta as Record<string, unknown>)
+        : {};
     await db.connection.update({
       where: { id: existing.id },
-      data: { status, lastTestedAt: tested, lastError: ok ? null : clip(message, 500) },
+      data: {
+        status,
+        lastTestedAt: tested,
+        lastError: ok ? null : text,
+        meta: { ...previousMeta, lastTestMessage: text, lastTestOk: ok },
+      },
     });
     return true;
   });
@@ -826,7 +860,8 @@ export async function markProviderTest(storeId: string, provider: Provider, ok: 
   if (!row) return;
   row.status = status;
   row.lastTestedAt = tested.toISOString();
-  row.lastError = ok ? null : clip(message, 500);
+  row.lastError = ok ? null : text;
+  row.lastTestMessage = text;
 }
 
 function blankMcc(): MccPublic {
@@ -935,6 +970,7 @@ export async function writeMccSecret(secret: MccSecret): Promise<StorageKind> {
     status: existing?.status ?? "UNTESTED",
     lastTestedAt: existing?.lastTestedAt ?? null,
     lastError: null,
+    lastTestMessage: existing?.lastTestMessage ?? null,
     updatedAt: new Date().toISOString(),
   };
   if (existing) Object.assign(existing, next);

@@ -72,17 +72,20 @@ export function OpsApp({
   demo,
   demoReason,
   ownerEmail,
+  initialWorkspace = "support",
 }: {
   demo: boolean;
   demoReason: "missing" | "forced";
   ownerEmail: string;
+  initialWorkspace?: WorkspaceId;
 }) {
-  const [workspace, setWorkspace] = useState<WorkspaceId>("support");
+  const [workspace, setWorkspace] = useState<WorkspaceId>(initialWorkspace);
   const [stores, setStores] = useState<StoreDTO[]>([]);
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
   const [activeId, setActiveId] = useState("");
   const [connections, setConnections] = useState<ConnectionPublic[]>([]);
   const [connectionsFor, setConnectionsFor] = useState("");
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [mcc, setMcc] = useState<MccPublic | null>(null);
   const [aiLive, setAiLive] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -96,9 +99,10 @@ export function OpsApp({
   const switcherRef = useRef<HTMLDivElement>(null);
   const activeIdRef = useRef("");
   const connectionLoad = useRef(0);
+  const connectionAbort = useRef<AbortController | null>(null);
 
   const active = stores.find((store) => store.id === activeId) ?? stores[0];
-  activeIdRef.current = active?.id ?? "";
+  if (activeId && activeIdRef.current !== activeId) activeIdRef.current = activeId;
 
   function notify(message: string, tone: "ok" | "warn" = "ok") {
     const id = Date.now();
@@ -107,15 +111,29 @@ export function OpsApp({
   }
 
   async function loadConnections(storeId: string) {
+    if (!storeId || activeIdRef.current !== storeId) return;
     const requestId = ++connectionLoad.current;
-    const result = await api<{ connections: ConnectionPublic[]; mcc: MccPublic; ai: { configured: boolean } }>(
-      `/api/connections?storeId=${encodeURIComponent(storeId)}`,
-    );
-    if (requestId !== connectionLoad.current || activeIdRef.current !== storeId) return;
-    setConnections(result.connections);
-    setConnectionsFor(storeId);
-    setMcc(result.mcc);
-    setAiLive(result.ai.configured);
+    connectionAbort.current?.abort();
+    const controller = new AbortController();
+    connectionAbort.current = controller;
+    setConnectionsError(null);
+    try {
+      const result = await api<{ connections: ConnectionPublic[]; mcc: MccPublic; ai: { configured: boolean } }>(
+        `/api/connections?storeId=${encodeURIComponent(storeId)}`,
+        { signal: controller.signal },
+      );
+      if (requestId !== connectionLoad.current || activeIdRef.current !== storeId) return;
+      setConnections(result.connections);
+      setConnectionsFor(storeId);
+      setMcc(result.mcc);
+      setAiLive(result.ai.configured);
+      setConnectionsError(null);
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== connectionLoad.current || activeIdRef.current !== storeId) return;
+      const message = error instanceof Error ? error.message : "Could not load connections.";
+      setConnectionsError(message);
+      setConnections([]);
+    }
   }
 
   useEffect(() => {
@@ -387,8 +405,10 @@ export function OpsApp({
                 stores={stores}
                 connections={connectionsReady ? connections : []}
                 ready={connectionsReady}
+                loadError={connectionsError}
+                onRetry={() => loadConnections(active.id)}
                 mcc={mcc}
-                onReload={() => loadConnections(active.id)}
+                onReload={() => loadConnections(activeIdRef.current)}
                 onStores={setStores}
                 onNotify={notify}
                 onSync={syncInbox}

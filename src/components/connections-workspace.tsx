@@ -2,11 +2,12 @@
 
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { formatWhen } from "@/lib/format";
 import type { ConnectionPublic, MccPublic, Provider, StoreDTO } from "@/lib/types";
 import { Button, Pill, api, cn } from "./ui";
 
 type FormState = Record<string, string>;
-type CardNotice = { ok: boolean; message: string };
+type CardNotice = { ok: boolean; message: string; at?: string | null };
 
 function formFromConnection(connection: ConnectionPublic, suggestedDomain: string | null): FormState {
   return {
@@ -34,6 +35,8 @@ export function ConnectionsWorkspace({
   stores,
   connections,
   ready,
+  loadError,
+  onRetry,
   mcc,
   onReload,
   onStores,
@@ -44,6 +47,8 @@ export function ConnectionsWorkspace({
   stores: StoreDTO[];
   connections: ConnectionPublic[];
   ready: boolean;
+  loadError: string | null;
+  onRetry: () => void;
   mcc: MccPublic;
   onReload: () => Promise<void>;
   onStores: (stores: StoreDTO[]) => void;
@@ -57,7 +62,14 @@ export function ConnectionsWorkspace({
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
           Credentials for {store.name} are encrypted with AES-256-GCM before they touch Postgres. The browser only ever sees masked values.
         </p>
-        {ready ? (
+        {loadError && !ready ? (
+          <div className="mt-8 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-950 ring-1 ring-rose-200">
+            <p>{loadError}</p>
+            <button type="button" className="mt-2 font-medium underline" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
+        ) : ready ? (
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             {connections
               .filter((connection) => connection.provider !== "paypal" || store.brandKey === "curvay")
@@ -104,7 +116,11 @@ function ConnectionCard({
   const [form, setForm] = useState<FormState>(() => formFromConnection(connection, suggestedDomain));
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<CardNotice | null>(() =>
-    connection.lastError ? { ok: false, message: connection.lastError } : null,
+    connection.lastTestMessage
+      ? { ok: connection.status !== "ERROR", message: connection.lastTestMessage, at: connection.lastTestedAt }
+      : connection.lastError
+        ? { ok: false, message: connection.lastError, at: connection.lastTestedAt }
+        : null,
   );
   const [advanced, setAdvanced] = useState(false);
   const [shareCj, setShareCj] = useState(true);
@@ -134,7 +150,7 @@ function ConnectionCard({
       });
       const message = response.test?.message || response.message || (action === "save" ? "Saved." : "Done.");
       const ok = response.test ? response.test.ok : true;
-      setNotice({ ok, message });
+      setNotice({ ok, message, at: new Date().toISOString() });
       onNotify(message, ok ? "ok" : "warn");
       await onReload();
       setForm((current) => ({
@@ -146,7 +162,7 @@ function ConnectionCard({
       }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed.";
-      setNotice({ ok: false, message });
+      setNotice({ ok: false, message, at: new Date().toISOString() });
       onNotify(message, "warn");
     } finally {
       setBusy(null);
@@ -276,6 +292,7 @@ function ConnectionCard({
           data-test-result={store.id}
         >
           {notice.message}
+          {notice.at ? <span className="mt-1 block text-xs opacity-70">{formatWhen(notice.at)}</span> : null}
         </p>
       )}
       {connection.provider === "paypal" && store.brandKey !== "curvay" ? (
