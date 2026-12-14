@@ -4,6 +4,7 @@ import { ConfigError, decryptJson, encryptJson, hasEncryptionKey, maskSecret } f
 import { isDatabaseConfigured } from "./demo";
 import { getDemoDataset } from "./demo-data";
 import { ensureDemoSeed } from "./seed-database";
+import { refundWasPromised } from "./inbox-folders";
 import { clip } from "./format";
 import { getPrisma } from "./prisma";
 import type {
@@ -463,6 +464,7 @@ export async function updateTicket(
     draftLanguage?: TicketRecord["language"];
     draftSubject?: string;
     status?: TicketStatus;
+    category?: string;
     paymentMethod?: string;
     order?: OrderSnapshot;
   },
@@ -486,6 +488,7 @@ export async function updateTicket(
         draftLanguage: patch.draftLanguage,
         draftSubject: patch.draftSubject ? clip(patch.draftSubject, 300) : undefined,
         status: patch.status,
+        category: patch.category ? clip(patch.category, 80) : undefined,
         paymentMethod: patch.paymentMethod ? clip(patch.paymentMethod, 80) : undefined,
         orderSnapshot: patch.order ? (patch.order as Prisma.InputJsonValue) : undefined,
       },
@@ -525,7 +528,7 @@ export async function addOutboundMessage(
     const row = await db.ticket.update({
       where: { id },
       data: {
-        status: "waiting",
+        status: refundWasPromised(message.body) || existing.status === "refund_pending" ? "refund_pending" : "waiting",
         draftBody: message.body,
         draftSubject: message.subject,
         lastMessageAt: sentAt,
@@ -549,7 +552,7 @@ export async function addOutboundMessage(
     sentAt: sentAt.toISOString(),
     gmailId: null,
   });
-  ticket.status = "waiting";
+  ticket.status = refundWasPromised(message.body) || ticket.status === "refund_pending" ? "refund_pending" : "waiting";
   ticket.draftBody = message.body;
   ticket.draftSubject = message.subject;
   ticket.lastMessageAt = sentAt.toISOString();
@@ -644,16 +647,19 @@ export async function upsertGmailThread(input: {
       });
     }
     const latest = input.messages[input.messages.length - 1];
-    const preserved = existing.status === "resolved" || existing.status === "waiting" || existing.status === "urgent";
+    const customerWrote = fresh.some((message) => message.direction === "inbound");
+    const keepRefund = existing.status === "refund_pending" && input.status !== "resolved";
+    const keepResolved = existing.status === "resolved" && !customerWrote;
     await db.ticket.update({
       where: { id: existing.id },
       data: {
         lastMessageAt: latest ? new Date(latest.sentAt) : undefined,
-        status: preserved ? undefined : input.status ?? (fresh.length ? "needs_reply" : undefined),
+        status: keepRefund ? "refund_pending" : keepResolved ? undefined : input.status,
         subject: input.subject,
         customerName: input.customerName,
         customerEmail: input.customerEmail,
         orderNumber: input.orderNumber,
+        category: input.category,
         snippet: input.snippet ?? "",
         unread: Boolean(input.unread),
         labels: (input.labels ?? []) as Prisma.InputJsonValue,
@@ -705,9 +711,11 @@ export async function upsertGmailThread(input: {
   if (fresh.length) {
     existing.lastMessageAt = fresh[fresh.length - 1].sentAt;
     existing.updatedAt = new Date().toISOString();
-    const preserved = existing.status === "resolved" || existing.status === "waiting" || existing.status === "urgent";
-    if (!preserved && input.status) existing.status = input.status;
-    else if (!preserved && fresh.length) existing.status = "needs_reply";
+    const customerWrote = fresh.some((message) => message.direction === "inbound");
+    if (existing.status === "refund_pending") existing.status = "refund_pending";
+    else if (existing.status === "resolved" && !customerWrote) existing.status = "resolved";
+    else if (input.status) existing.status = input.status;
+    existing.category = input.category;
   }
   return "updated";
 }

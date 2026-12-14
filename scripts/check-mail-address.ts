@@ -1,4 +1,5 @@
 import { extractOrderNumber } from "../src/lib/gmail";
+import { classifyInbox } from "../src/lib/inbox-folders";
 import { decodeMimeWords, isAutomatedMail, isWeakName, parseMailbox } from "../src/lib/mail-address";
 
 const encoded = parseMailbox("=?UTF-8?B?U2hvcGlmeQ==?= <store+orders@shopify.com>");
@@ -39,4 +40,10 @@ if (order !== "1042") {
   process.exit(1);
 }
 if (extractOrderNumber("BLANK10421 shipped", "blank19") !== "BLANK10421") process.exit(1);
+const customer = classifyInbox({ email: "alex@gmail.com", subject: "Where is CR1387", body: "Hi", lastDirection: "inbound" });
+if (customer.status !== "needs_reply") process.exit(1);
+const replied = classifyInbox({ email: "alex@gmail.com", subject: "Where is CR1387", body: "Thanks", lastDirection: "outbound", ourReply: "We posted it today" });
+if (replied.status !== "waiting") process.exit(1);
+const paddle = classifyInbox({ email: "receipts@paddle.com", subject: "Your receipt", body: "Paddle", lastDirection: "inbound" });
+if (paddle.status !== "subscriptions") process.exit(1);
 console.log("mail address checks ok");

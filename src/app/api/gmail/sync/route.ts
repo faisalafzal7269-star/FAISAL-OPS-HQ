@@ -3,6 +3,7 @@ import { syncGmailBatch } from "@/lib/gmail-sync";
 import { resolveStoredGmail } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
+import { classifyInbox } from "@/lib/inbox-folders";
 import { isAutomatedMail, isWeakName } from "@/lib/mail-address";
 import { claimGmailSyncLock, getStore, listStores, listTickets, readProviderSecret, releaseGmailSyncLock, updateGmailSync, updateTicket, upsertGmailThread } from "@/lib/repository";
 import { lookupShopifyOrder } from "@/lib/shopify";
@@ -26,9 +27,22 @@ function chainNext(storeId: string, step: number) {
 async function reclassifyStore(storeId: string) {
   const tickets = await listTickets(storeId);
   for (const ticket of tickets) {
-    if (ticket.status !== "needs_reply") continue;
-    if (!isAutomatedMail(ticket.customerEmail, ticket.subject, ticket.snippet || "")) continue;
-    await updateTicket(ticket.id, { status: "other" });
+    if (ticket.status === "resolved" || ticket.status === "refund_pending") continue;
+    const last = ticket.messages[ticket.messages.length - 1];
+    const ourReply = [...ticket.messages].reverse().find((message) => message.direction === "outbound")?.body || "";
+    const folder = classifyInbox({
+      email: ticket.customerEmail,
+      subject: ticket.subject,
+      body: `${ticket.snippet || ""}\n${last?.body || ""}`,
+      lastDirection: last?.direction === "outbound" ? "outbound" : "inbound",
+      ourReply,
+    });
+    const category = folder.status === "marketing" ? folder.category : ticket.category;
+    if (folder.status === ticket.status && category === ticket.category && folder.urgent === (ticket.chargebackRisk === "High")) continue;
+    await updateTicket(ticket.id, {
+      status: folder.status,
+      category,
+    });
   }
 }
 
@@ -92,7 +106,7 @@ async function syncOne(storeId: string, step = 0) {
       }
       let lookups = 0;
       for (const thread of result.batch.threads) {
-        const automated = thread.status === "other" || isAutomatedMail(thread.customerEmail, thread.subject, thread.snippet || "");
+        const automated = ["marketing", "payments", "subscriptions", "other"].includes(thread.status || "") || isAutomatedMail(thread.customerEmail, thread.subject, thread.snippet || "");
         if (automated) thread.status = "other";
         const orderNumber = thread.orderNumber !== "—" ? thread.orderNumber : undefined;
         const email = automated ? undefined : thread.customerEmail;

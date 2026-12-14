@@ -4,7 +4,7 @@ import { replySubject } from "./format";
 import { googleAccessToken } from "./google";
 import { readProviderSecret, writeProviderSecret } from "./repository";
 import { requestJson } from "./remote";
-import type { GmailSecret, Language, MessageDTO, OrderSnapshot, StoreDTO } from "./types";
+import type { GmailSecret, Language, MessageDTO, OrderSnapshot, StoreDTO, TicketStatus } from "./types";
 
 type GmailHeader = { name: string; value: string };
 type GmailPart = {
@@ -380,7 +380,7 @@ export type GmailThreadImport = {
   snippet?: string;
   unread?: boolean;
   labels?: string[];
-  status?: "urgent" | "needs_reply" | "return_request" | "waiting" | "resolved" | "other";
+  status?: TicketStatus;
 };
 
 export async function syncGmailInbox(

@@ -1,13 +1,14 @@
 import { composeDraft, defaultFlags, type DraftContext } from "./drafter";
 import { replySubject } from "./format";
 import { detectCategory, detectLanguage, extractOrderNumber, type GmailThreadImport } from "./gmail";
-import { isAutomatedMail, parseMailbox } from "./mail-address";
+import { applyInboxLabel } from "./gmail-label-sync";
+import { classifyInbox } from "./inbox-folders";
+import { parseMailbox } from "./mail-address";
 import { googleAccessToken } from "./google";
 import { requestJson } from "./remote";
 import type { GmailSecret, MessageDTO, OrderSnapshot, StoreDTO } from "./types";
 
-const BACKFILL_QUERY =
-  "newer_than:90d (in:inbox OR in:sent) -in:spam -in:trash -category:promotions -category:social";
+const BACKFILL_QUERY = "newer_than:90d (in:inbox OR in:sent OR in:spam) -in:trash";
 
 const LABEL_NAMES: Record<string, string> = {
   INBOX: "Inbox",
@@ -165,8 +166,16 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
   const corpus = `${subject}\n${snippet}\n${inbound?.body ?? ""}`;
   const language = detectLanguage(corpus);
   const orderNumber = extractOrderNumber(corpus, store.brandKey) || "—";
-  const automated = isAutomatedMail(customerEmail, subject, corpus);
-  const category = detectCategory(corpus, "UNFULFILLED");
+  const lastDirection = messages[messages.length - 1]?.direction === "outbound" ? "outbound" : "inbound";
+  const ourReply = [...messages].reverse().find((message) => message.direction === "outbound")?.body || "";
+  const folder = classifyInbox({
+    email: customerEmail,
+    subject,
+    body: corpus,
+    lastDirection,
+    ourReply,
+  });
+  const category = folder.status === "marketing" || folder.status === "return_request" ? folder.category : detectCategory(corpus, "UNFULFILLED");
   const order = placeholderOrder(orderNumber, messages[0].sentAt, store.currency || "GBP");
   const ctx: DraftContext = {
     brandKey: store.brandKey,
@@ -177,7 +186,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
     category,
     fulfillmentStatus: "UNFULFILLED",
     carrier: null,
-    chargebackRisk: "Low",
+    chargebackRisk: folder.urgent ? "High" : "Low",
   };
   const draft = composeDraft(ctx, defaultFlags({ ...ctx, language }));
   return {
@@ -189,7 +198,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
     subject: subject || "(No subject)",
     language,
     paymentMethod: "Unknown",
-    chargebackRisk: "Low",
+    chargebackRisk: folder.urgent ? "High" : "Low",
     category,
     draftSubject: replySubject(subject || "Your order"),
     draftBody: draft.draft,
@@ -200,7 +209,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
     snippet: snippet.slice(0, 240),
     unread,
     labels: [...labels],
-    status: automated ? "other" : "needs_reply",
+    status: folder.status,
   };
 }
 
@@ -228,6 +237,7 @@ export async function syncGmailBatch(
     const ids = (matched?.[2] || "").split(",").filter(Boolean);
     const threads = await loadThreads(token.accessToken, mailbox, store, ids.slice(0, 20));
     const rest = ids.slice(20);
+    await labelThreads(token.accessToken, threads);
     return {
       ok: true,
       batch: {
@@ -264,6 +274,7 @@ export async function syncGmailBatch(
         ? String((history.json as { historyId?: string }).historyId || currentHistory)
         : currentHistory;
     if (rest.length) {
+      await labelThreads(token.accessToken, threads);
       return {
         ok: true,
         batch: {
@@ -274,6 +285,7 @@ export async function syncGmailBatch(
         },
       };
     }
+    await labelThreads(token.accessToken, threads);
     return { ok: true, batch: { threads, historyId: nextHistory || currentHistory, pageToken: null, done: true } };
   }
 
@@ -295,6 +307,7 @@ export async function syncGmailBatch(
   if (threadIds.length && !threads.length) {
     return { ok: false, message: "Gmail returned thread ids but none could be read. The cursor was left in place." };
   }
+  await labelThreads(token.accessToken, threads);
   const next =
     list.json && typeof list.json === "object" && "nextPageToken" in list.json
       ? String((list.json as { nextPageToken?: string }).nextPageToken || "")
@@ -308,6 +321,14 @@ export async function syncGmailBatch(
       done: !next,
     },
   };
+}
+
+async function labelThreads(accessToken: string, threads: GmailThreadImport[]) {
+  await Promise.all(
+    threads.slice(0, 15).map((thread) =>
+      applyInboxLabel(accessToken, thread.gmailThreadId, thread.status || "needs_reply", thread.category).catch(() => undefined),
+    ),
+  );
 }
 
 async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO, threadIds: string[]): Promise<GmailThreadImport[]> {
