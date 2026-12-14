@@ -9,7 +9,7 @@
     "postinstall": "node scripts/prisma-generate.cjs",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "check": "tsx scripts/check-drafts.ts && tsx scripts/check-credential-guard.ts",
+    "check": "tsx scripts/check-drafts.ts && tsx scripts/check-credential-guard.ts && tsx scripts/check-overview-range.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {
