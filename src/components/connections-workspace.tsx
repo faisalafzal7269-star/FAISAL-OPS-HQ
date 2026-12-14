@@ -9,13 +9,13 @@ import { Button, Pill, api, cn } from "./ui";
 type FormState = Record<string, string>;
 type CardNotice = { ok: boolean; message: string; at?: string | null };
 
-function formFromConnection(connection: ConnectionPublic, suggestedDomain: string | null): FormState {
+function formFromConnection(connection: ConnectionPublic, suggestedDomain: string | null, loginDefault = ""): FormState {
   return {
     environment: connection.fields.environment ?? "sandbox",
     senderAlias: connection.fields.senderAlias ?? "",
     domain: connection.fields.domain || (connection.provider === "shopify" ? suggestedDomain ?? "" : ""),
     customerId: connection.fields.customerId ?? "",
-    loginCustomerId: connection.fields.loginCustomerId ?? "",
+    loginCustomerId: connection.fields.loginCustomerId || loginDefault,
   };
 }
 
@@ -113,7 +113,10 @@ function ConnectionCard({
   onSync: () => Promise<void>;
 }) {
   const storeId = store.id;
-  const [form, setForm] = useState<FormState>(() => formFromConnection(connection, suggestedDomain));
+  const [form, setForm] = useState<FormState>(() =>
+    formFromConnection(connection, suggestedDomain, store.brandKey === "curvay" || store.brandKey === "blank19" ? "115-308-4478" : ""),
+  );
+  const [status, setStatus] = useState(connection.status);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<CardNotice | null>(() =>
     connection.lastTestMessage
@@ -124,6 +127,10 @@ function ConnectionCard({
   );
   const [advanced, setAdvanced] = useState(false);
   const [shareCj, setShareCj] = useState(true);
+
+  useEffect(() => {
+    setStatus(connection.status);
+  }, [connection.status, connection.lastTestedAt]);
 
   function set(key: string, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -151,6 +158,7 @@ function ConnectionCard({
       const message = response.test?.message || response.message || (action === "save" ? "Saved." : "Done.");
       const ok = response.test ? response.test.ok : true;
       setNotice({ ok, message, at: new Date().toISOString() });
+      if (ok) setStatus("CONNECTED");
       onNotify(message, ok ? "ok" : "warn");
       await onReload();
       setForm((current) => ({
@@ -181,7 +189,7 @@ function ConnectionCard({
     <article className="rounded-2xl bg-white p-4 shadow-card ring-1 ring-slate-200">
       <div className="flex items-start justify-between gap-3">
         <h3 className="font-semibold text-slate-950">{title}</h3>
-        <StatusPill status={connection.status} />
+        <StatusPill status={status} />
       </div>
       <p className="mt-1 text-xs leading-5 text-slate-500">{BLURBS[connection.provider]}</p>
       <div className="mt-3 space-y-2">
@@ -236,7 +244,12 @@ function ConnectionCard({
               <p className="text-sm text-slate-600">Connect Gmail with Google to grant Ads access for this store.</p>
             )}
             <Field label="Customer ID" value={form.customerId ?? connection.fields.customerId ?? ""} onChange={(value) => set("customerId", value)} placeholder="123-456-7890" />
-            <Field label="Login customer ID (MCC)" value={form.loginCustomerId ?? connection.fields.loginCustomerId ?? ""} onChange={(value) => set("loginCustomerId", value)} placeholder="123-456-7890" />
+            <Field
+              label="Login customer ID (MCC)"
+              value={form.loginCustomerId ?? connection.fields.loginCustomerId ?? (store.brandKey === "curvay" || store.brandKey === "blank19" ? "115-308-4478" : "")}
+              onChange={(value) => set("loginCustomerId", value)}
+              placeholder="115-308-4478"
+            />
             <SecretField
               label="Developer token"
               saved={connection.fields.developerTokenStored}
@@ -363,7 +376,7 @@ function MccCard({
   );
 
   useEffect(() => {
-    setForm({ managerAccountId: mcc.managerAccountId ?? "" });
+    setForm({ managerAccountId: mcc.managerAccountId || "115-308-4478" });
     setMapping(Object.fromEntries(stores.map((store) => [store.id, store.adsCustomerId ?? ""])));
   }, [mcc, stores]);
 

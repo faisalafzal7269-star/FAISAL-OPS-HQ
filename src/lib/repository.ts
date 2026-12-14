@@ -721,7 +721,9 @@ function fieldsFromSecret(provider: Provider, secret: Record<string, string>, st
       useAppClient: secret.useAppClient === "true",
       hasRefreshToken: Boolean(secret.refreshToken),
       customerId: secret.customerId || null,
-      loginCustomerId: secret.loginCustomerId || null,
+      loginCustomerId:
+        secret.loginCustomerId ||
+        (store && (store.brandKey === "curvay" || store.brandKey === "blank19") ? "115-308-4478" : null),
       hasDeveloperToken: Boolean(secret.developerToken?.trim() || process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()),
       developerTokenStored: Boolean(secret.developerToken?.trim()),
     };
@@ -785,18 +787,21 @@ function presentSecret(
       : row.lastTestedAt;
   const meta =
     row.meta && typeof row.meta === "object" && !Array.isArray(row.meta)
-      ? (row.meta as { lastTestMessage?: unknown })
+      ? (row.meta as { lastTestMessage?: unknown; lastTestOk?: unknown })
       : null;
+  const lastTestOk = meta?.lastTestOk === true;
   const lastTestMessage =
     (typeof row.lastTestMessage === "string" && row.lastTestMessage) ||
     (typeof meta?.lastTestMessage === "string" && meta.lastTestMessage) ||
     row.lastError ||
     null;
+  const storedStatus = asStatus(row.status);
+  const status = storedStatus === "UNTESTED" && lastTestOk ? "CONNECTED" : storedStatus;
   try {
     const secret = row.plaintext ?? decryptJson<Record<string, string>>(row);
     return {
       provider,
-      status: asStatus(row.status),
+      status,
       lastTestedAt,
       lastError: row.lastError,
       lastTestMessage,

@@ -79,7 +79,6 @@ export async function ensurePnlImported() {
     }
   } catch (error) {
     console.error("P&L import skipped", error instanceof Error ? error.message : "error");
-    imported = false;
   }
 }
 
@@ -94,9 +93,14 @@ async function overridesFor(storeId: string, month: string): Promise<Map<string,
   const db = getPrisma();
   if (!db) return map;
   try {
-    const rows = await db.pnlEntry.findMany({ where: { storeId, date: { startsWith: month } } });
+    const rows = await Promise.race([
+      db.pnlEntry.findMany({ where: { storeId, date: { startsWith: month } } }),
+      new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+    ]);
     for (const row of rows) {
-      map.set(`${row.date}|${row.field}`, { value: row.overrideValue ?? row.autoValue, state: row.state, note: row.note });
+      const value = row.overrideValue ?? row.autoValue;
+      if (value == null) continue;
+      map.set(`${row.date}|${row.field}`, { value, state: row.state, note: row.note });
     }
   } catch {
     return map;
@@ -119,7 +123,10 @@ async function settingsFor(brand: PnlBrand, month: string): Promise<MonthSetting
   let saved = mem;
   if (db) {
     try {
-      const row = await db.pnlMonthSettings.findUnique({ where: { storeId_month: { storeId: brand.storeId, month } } });
+      const row = await Promise.race([
+        db.pnlMonthSettings.findUnique({ where: { storeId_month: { storeId: brand.storeId, month } } }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
       if (row) {
         saved = {
           txnFeePct: row.txnFeePct,
@@ -137,7 +144,7 @@ async function settingsFor(brand: PnlBrand, month: string): Promise<MonthSetting
 }
 
 export async function monthView(storeId: string, brandKey: string, month: string) {
-  await ensurePnlImported();
+  void ensurePnlImported();
   const brand = brandForStore(storeId, brandKey);
   const history = loadSheetHistory().days.filter((day) => day.brand === brand.key && day.month === month);
   const byDate = new Map(history.map((day) => [day.date, day]));
@@ -176,12 +183,18 @@ export async function monthView(storeId: string, brandKey: string, month: string
 
 export async function summaryView(storeId: string, brandKey: string) {
   const brand = brandForStore(storeId, brandKey);
+  const { days, params } = loadSheetHistory();
   const months = monthsBetween(brand.firstMonth, brand.lastMonth);
-  const rows = [];
-  for (const month of months) {
-    const view = await monthView(storeId, brandKey, month);
-    rows.push({ month, ...view.totals, cogs: view.days.reduce((sum, day) => sum + (day.input.cogs ?? 0), 0) });
-  }
+  const rows = months.map((month) => {
+    const monthDays = days.filter((day) => day.brand === brand.key && day.month === month);
+    const param = params.find((item) => item.brand === brand.key && item.month === month);
+    const totals = calcTotals(
+      monthDays,
+      { txnFeePct: param?.txnFeePct ?? 0.05, adsFxToReport: param?.adsFxToReport ?? null, useActualFees: false },
+      { hasAedProfit: brand.hasAedProfit },
+    );
+    return { month, ...totals, cogs: monthDays.reduce((sum, day) => sum + (day.cogs ?? 0), 0) };
+  });
   return {
     brand,
     rows,
@@ -266,6 +279,26 @@ export async function listAudit(storeId: string) {
     return await db.pnlAudit.findMany({ where: { storeId }, orderBy: { at: "desc" }, take: 80 });
   } catch {
     return [];
+  }
+}
+
+export async function saveAdsAutoSpend(storeId: string, rows: Array<{ date: string; amount: number }>) {
+  const db = getPrisma();
+  if (!db) return;
+  for (const row of rows) {
+    await db.pnlEntry.upsert({
+      where: { storeId_date_field: { storeId, date: row.date, field: "googleAdsNative" } },
+      create: {
+        storeId,
+        date: row.date,
+        field: "googleAdsNative",
+        autoValue: String(row.amount),
+        source: "GOOGLE_ADS",
+        state: "COMPLETE",
+        updatedBy: "sync:google_ads",
+      },
+      update: { autoValue: String(row.amount), source: "GOOGLE_ADS", updatedBy: "sync:google_ads" },
+    });
   }
 }
 

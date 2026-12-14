@@ -3,7 +3,8 @@ import { ConfigError } from "@/lib/crypto";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { aliasOwnedByAnotherStore, resolveStoredGmail, saveSendAsStatus, senderAliasForStore } from "@/lib/gmail";
-import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection, testStoreGoogleAds } from "@/lib/providers";
+import { saveAdsAutoSpend } from "@/lib/pnl/service";
+import { loginCustomerIdForStore, testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection, testStoreGoogleAds } from "@/lib/providers";
 import {
   getMcc,
   getStore,
@@ -235,14 +236,21 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
     if (!refreshToken || !clientId || !clientSecret) {
       return { ok: false, message: "Connect with Google before testing Google Ads." };
     }
-    return testStoreGoogleAds({
+    const mcc = await readMccSecret();
+    const loginCustomerId = loginCustomerIdForStore(await getStore(storeId).then((store) => store || { id: storeId, brandKey: "" }), secret.loginCustomerId, mcc?.managerAccountId);
+    if (loginCustomerId && secret.loginCustomerId !== loginCustomerId) {
+      await writeProviderSecret(storeId, "google_ads", { ...secret, loginCustomerId });
+    }
+    const tested = await testStoreGoogleAds({
       clientId,
       clientSecret,
       refreshToken,
       developerToken,
-      loginCustomerId: secret.loginCustomerId,
+      loginCustomerId,
       customerId: secret.customerId,
     });
+    if (tested.ok && tested.spend) await saveAdsAutoSpend(storeId, [tested.spend]).catch(() => undefined);
+    return { ok: tested.ok, message: tested.message };
   }
   if (provider === "cj") return testCj({ apiKey: secret.apiKey });
   return testPayPal({
@@ -282,7 +290,7 @@ async function handleMcc(action: "save" | "test", credentials: Record<string, un
 
   const hasSecrets = Boolean(next.clientId && next.clientSecret && next.refreshToken && next.managerAccountId);
   let storage: "postgres" | "memory" | "none" = "none";
-  if (action === "save" && hasSecrets) storage = await writeMccSecret(next);
+  if (action === "save" && next.managerAccountId) storage = await writeMccSecret(next);
 
   let test: { ok: boolean; message: string } | null = null;
   if (action === "test") {
@@ -299,10 +307,10 @@ async function handleMcc(action: "save" | "test", credentials: Record<string, un
     message:
       action === "test"
         ? test?.message
-        : hasSecrets
+        : next.managerAccountId
           ? storage === "postgres"
-            ? "MCC credentials saved and encrypted."
-            : "MCC credentials held in this server process only."
+            ? "Manager account ID saved."
+            : "Manager account ID held in this server process only."
           : "Child account IDs saved.",
   };
 }
