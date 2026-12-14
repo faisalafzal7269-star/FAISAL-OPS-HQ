@@ -1,4 +1,6 @@
+import { applyInboxLabel } from "@/lib/gmail-label-sync";
 import { defaultGmailAlias, isRawMailbox, resolveStoredGmail, sendGmail } from "@/lib/gmail";
+import { googleAccessToken } from "@/lib/google";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { addOutboundMessage, getStore, getTicketRecord, readProviderSecret } from "@/lib/repository";
@@ -60,6 +62,10 @@ export async function POST(request: Request) {
       body: messageBody,
       subject: subject || ticket.draftSubject,
     });
+    const access = await googleAccessToken(gmail);
+    if (access.ok && ticket.gmailThreadId) {
+      await applyInboxLabel(access.accessToken, ticket.gmailThreadId, updated.status, updated.category).catch(() => undefined);
+    }
     return jsonOk({
       mode: "live",
       message: `Reply sent from ${alias}.`,

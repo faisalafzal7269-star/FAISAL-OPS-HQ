@@ -12,18 +12,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { formatMoney, formatWhen, relativeTime, safeHttpUrl } from "@/lib/format";
+import { INBOX_FOLDERS, type MarketingChild } from "@/lib/inbox-folders";
 import type { Language, OrderSnapshot, StoreDTO, TicketDTO, TicketStatus } from "@/lib/types";
 import { Button, Modal, Pill, paymentTone, riskTone, api, cn } from "./ui";
 
-const FILTERS = [
-  { id: "all", label: "All" },
-  { id: "urgent", label: "Urgent / Dispute Risk" },
-  { id: "needs_reply", label: "Needs Reply" },
-  { id: "return_request", label: "Return Request" },
-  { id: "waiting", label: "Waiting" },
-  { id: "resolved", label: "Resolved" },
-  { id: "other", label: "Other" },
-] as const;
+const MARKETING_CHILDREN: MarketingChild[] = ["google_ads", "google_merchant", "klaviyo", "meta", "other_marketing"];
 
 const CHIPS = [
   "Make warmer",
@@ -36,26 +29,44 @@ const CHIPS = [
 
 const STATUS_LABEL: Record<TicketStatus, string> = {
   urgent: "Urgent",
-  needs_reply: "Needs reply",
-  return_request: "Return request",
+  needs_reply: "Need Reply",
+  return_request: "New Return Request",
+  refund_pending: "⭐ Refund Pending",
+  payments: "Payments",
+  subscriptions: "Subscriptions",
+  marketing: "Marketing",
   waiting: "Waiting",
   resolved: "Resolved",
-  other: "Other",
+  other: "Marketing",
 };
 
-type FilterId = (typeof FILTERS)[number]["id"];
+type FilterId = "all" | "urgent" | TicketStatus | MarketingChild;
 
 function matches(ticket: TicketDTO, filter: FilterId, query: string) {
   const haystack = [ticket.customerName, ticket.customerEmail, ticket.orderNumber, ticket.subject].join(" ").toLowerCase();
   if (query && !haystack.includes(query)) return false;
   if (filter === "all") return true;
   if (filter === "urgent") return ticket.status === "urgent" || ticket.chargebackRisk === "High";
-  if (filter === "return_request") return ticket.status === "return_request" || ticket.category === "size_return";
+  if (MARKETING_CHILDREN.includes(filter as MarketingChild)) {
+    return (ticket.status === "marketing" || ticket.status === "other") && (ticket.category === filter || (filter === "other_marketing" && ticket.status === "other"));
+  }
+  if (filter === "marketing") return ticket.status === "marketing" || ticket.status === "other";
   return ticket.status === filter;
 }
 
 function sortTickets(tickets: TicketDTO[]) {
-  const rank: Record<TicketStatus, number> = { urgent: 0, needs_reply: 1, return_request: 2, waiting: 3, resolved: 4, other: 5 };
+  const rank: Record<TicketStatus, number> = {
+    urgent: 0,
+    needs_reply: 1,
+    return_request: 2,
+    refund_pending: 3,
+    waiting: 4,
+    payments: 5,
+    subscriptions: 6,
+    marketing: 7,
+    other: 8,
+    resolved: 9,
+  };
   const risk = { High: 0, Medium: 1, Low: 2 };
   return [...tickets].sort((a, b) => {
     const byStatus = rank[a.status] - rank[b.status];
@@ -64,6 +75,34 @@ function sortTickets(tickets: TicketDTO[]) {
     if (byRisk) return byRisk;
     return b.lastMessageAt.localeCompare(a.lastMessageAt);
   });
+}
+
+function FolderButton({
+  id,
+  label,
+  color,
+  count,
+  selected,
+  onSelect,
+}: {
+  id: FilterId;
+  label: string;
+  color: string;
+  count: number;
+  selected: boolean;
+  onSelect: (id: FilterId) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(id)}
+      className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-[12px]", selected ? "bg-slate-100 font-semibold text-slate-950" : "text-slate-700 hover:bg-slate-50")}
+    >
+      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="text-[11px] text-slate-500">{count}</span>
+    </button>
+  );
 }
 
 export function SupportInbox({
@@ -77,7 +116,7 @@ export function SupportInbox({
   onTicket: (ticket: TicketDTO) => void;
   onNotify: (message: string, tone?: "ok" | "warn") => void;
 }) {
-  const [filter, setFilter] = useState<FilterId>("all");
+  const [filter, setFilter] = useState<FilterId>("needs_reply");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"queue" | "thread" | "order">("queue");
@@ -319,24 +358,35 @@ export function SupportInbox({
                 className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
               />
             </label>
-            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-              {FILTERS.map((item) => {
-                const count = storeTickets.filter((ticket) => matches(ticket, item.id, "")).length;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setFilter(item.id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium",
-                      filter === item.id ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
-                    )}
-                  >
-                    {item.label}
-                    <span className="ml-1 opacity-70">{count}</span>
-                  </button>
-                );
-              })}
+            <div className="mt-3 space-y-1">
+              <FolderButton id="all" label="All" color="#0f172a" count={storeTickets.length} selected={filter === "all"} onSelect={setFilter} />
+              {INBOX_FOLDERS.filter((folder) => !folder.parent).map((folder) => (
+                <div key={folder.id}>
+                  <FolderButton
+                    id={folder.id}
+                    label={folder.label}
+                    color={folder.color}
+                    count={storeTickets.filter((ticket) => matches(ticket, folder.id, "")).length}
+                    selected={filter === folder.id}
+                    onSelect={setFilter}
+                  />
+                  {folder.id === "marketing" && (
+                    <div className="ml-4 mt-1 space-y-1">
+                      {INBOX_FOLDERS.filter((child) => child.parent === "marketing").map((child) => (
+                        <FolderButton
+                          key={child.id}
+                          id={child.id}
+                          label={child.label}
+                          color={child.color}
+                          count={storeTickets.filter((ticket) => matches(ticket, child.id, "")).length}
+                          selected={filter === child.id}
+                          onSelect={setFilter}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">

@@ -5,6 +5,10 @@ export type TicketStatus =
   | "urgent"
   | "needs_reply"
   | "return_request"
+  | "refund_pending"
+  | "payments"
+  | "subscriptions"
+  | "marketing"
   | "waiting"
   | "resolved"
   | "other";
@@ -187,6 +191,10 @@ export const TICKET_STATUSES: TicketStatus[] = [
   "urgent",
   "needs_reply",
   "return_request",
+  "refund_pending",
+  "payments",
+  "subscriptions",
+  "marketing",
   "waiting",
   "resolved",
   "other",
