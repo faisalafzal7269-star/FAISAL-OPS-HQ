@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { decryptJson, encryptJson, hasEncryptionKey } from "./crypto";
 import { isDemoMode } from "./demo";
 import { buildDemoDataset, defaultStores } from "./demo-data";
 
@@ -106,6 +107,47 @@ async function ensureStoreRows(prisma: PrismaClient) {
   }
 }
 
+const blank19AliasFilled = new Set<string>();
+
+function blank19SenderAlias(): string {
+  return defaultStores().find((store) => store.id === "store_blank19")?.senderAlias || "hello@blank19.com";
+}
+
+/** Write hello@blank19.com onto a saved BLANK19 Gmail connection whose sender is empty. */
+async function fillBlank19GmailAlias(prisma: PrismaClient) {
+  const alias = blank19SenderAlias();
+  const stores = await prisma.store.findMany({
+    where: { OR: [{ id: "store_blank19" }, { brandKey: "blank19" }] },
+    select: { id: true, senderAlias: true },
+  });
+  for (const store of stores) {
+    if (blank19AliasFilled.has(store.id)) continue;
+    if (!store.senderAlias.trim()) {
+      await prisma.store.update({ where: { id: store.id }, data: { senderAlias: alias } });
+    }
+    if (!hasEncryptionKey()) continue;
+    const row = await prisma.connection.findUnique({
+      where: { storeId_provider: { storeId: store.id, provider: "gmail" } },
+    });
+    if (!row?.ciphertext || !row.iv || !row.authTag) continue;
+    let secret: Record<string, string>;
+    try {
+      secret = decryptJson<Record<string, string>>(row);
+    } catch {
+      continue;
+    }
+    if (!secret || typeof secret !== "object" || Array.isArray(secret)) continue;
+    if (!secret.senderAlias?.trim()) {
+      const sealed = encryptJson({ ...secret, senderAlias: alias });
+      await prisma.connection.update({
+        where: { id: row.id },
+        data: { ciphertext: sealed.ciphertext, iv: sealed.iv, authTag: sealed.authTag },
+      });
+    }
+    blank19AliasFilled.add(store.id);
+  }
+}
+
 /** Set the known myshopify domain only when the row has none. Does not touch tickets. */
 async function fillMissingShopDomains(prisma: PrismaClient) {
   for (const store of defaultStores()) {
@@ -121,6 +163,7 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   if (!isDemoMode()) {
     await ensureStoreRows(prisma);
     await fillMissingShopDomains(prisma);
+    await fillBlank19GmailAlias(prisma);
     return;
   }
   await prisma.store.deleteMany({
@@ -136,4 +179,5 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   const blank19 = await prisma.store.findUnique({ where: { id: "store_blank19" } });
   if (!curvay || !blank19) await seedDatabase(prisma);
   await fillMissingShopDomains(prisma);
+  await fillBlank19GmailAlias(prisma);
 }

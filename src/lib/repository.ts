@@ -601,8 +601,7 @@ export async function upsertGmailThread(input: {
 
 function blankFields(provider: Provider, store: StoreDTO | null): ConnectionFields {
   return {
-    senderAlias:
-      provider === "gmail" ? (store?.brandKey === "blank19" ? "" : store?.senderAlias ?? null) : null,
+    senderAlias: provider === "gmail" ? store?.senderAlias || null : null,
     domain: null,
     environment: provider === "paypal" ? "sandbox" : null,
     clientIdMasked: null,
@@ -629,9 +628,7 @@ function fieldsFromSecret(provider: Provider, secret: Record<string, string>, st
   if (provider === "gmail") {
     return {
       ...base,
-      senderAlias:
-        secret.senderAlias ||
-        (store?.brandKey === "blank19" ? "" : store?.senderAlias || null),
+      senderAlias: secret.senderAlias || store?.senderAlias || null,
       clientIdMasked: secret.useAppClient === "true" ? null : maskSecret(secret.clientId),
       hasClientSecret: secret.useAppClient === "true" || Boolean(secret.clientSecret),
       hasRefreshToken: Boolean(secret.refreshToken),

@@ -108,9 +108,11 @@ export function buildRawMessage(input: { from: string; to: string; subject: stri
     .replace(/=+$/g, "");
 }
 
+export const BLANK19_SENDER_ALIAS = "hello@blank19.com";
+
 export function defaultGmailAlias(store: { id: string; brandKey: string; senderAlias: string } | null): string {
   if (!store) return "";
-  if (store.id === "store_blank19" || store.brandKey === "blank19") return "";
+  if (store.id === "store_blank19" || store.brandKey === "blank19") return BLANK19_SENDER_ALIAS;
   if (store.id === "store_curvay" || store.brandKey === "curvay") return "hello@curvay.co.uk";
   if (store.id === "store_drenn" || store.brandKey === "drenn") return "hello@thedrenn.co.uk";
   return store.senderAlias;
