@@ -113,6 +113,15 @@ export async function GET(request: Request) {
       connectedEmail,
       senderAlias,
     });
+    const previousAds = (await readProviderSecret(storeId, "google_ads")) ?? {};
+    await writeProviderSecret(storeId, "google_ads", {
+      useAppClient: "true",
+      refreshToken: tokenBody.refresh_token,
+      connectedEmail,
+      customerId: previousAds.customerId || "",
+      loginCustomerId: previousAds.loginCustomerId || "",
+      developerToken: previousAds.developerToken || "",
+    });
     if (senderAlias) await updateStore(storeId, { senderAlias });
 
     const saved = resolveStoredGmail({

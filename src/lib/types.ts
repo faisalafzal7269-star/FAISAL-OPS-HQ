@@ -16,7 +16,7 @@ export type WorkspaceId =
   | "pnl"
   | "research"
   | "technician";
-export type Provider = "gmail" | "shopify" | "cj" | "paypal";
+export type Provider = "gmail" | "shopify" | "cj" | "paypal" | "google_ads";
 export type ConnectionStatus = "UNTESTED" | "CONNECTED" | "ERROR";
 export type StorageKind = "postgres" | "memory" | "none";
 export type PayPalEnvironment = "live" | "sandbox";
@@ -104,6 +104,10 @@ export type ConnectionFields = {
   hasApiKey: boolean;
   connectedEmail: string | null;
   useAppClient: boolean;
+  customerId: string | null;
+  loginCustomerId: string | null;
+  hasDeveloperToken: boolean;
+  developerTokenStored: boolean;
 };
 
 export type ConnectionPublic = {
@@ -162,7 +166,7 @@ export type MccSecret = {
 };
 
 export const BRAND_KEYS: BrandKey[] = ["curvay", "drenn", "blank19", "custom"];
-export const PROVIDERS: Provider[] = ["gmail", "shopify", "cj", "paypal"];
+export const PROVIDERS: Provider[] = ["gmail", "shopify", "cj", "paypal", "google_ads"];
 export const TICKET_STATUSES: TicketStatus[] = [
   "urgent",
   "needs_reply",

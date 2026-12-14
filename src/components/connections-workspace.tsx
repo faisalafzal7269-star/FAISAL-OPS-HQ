@@ -9,7 +9,9 @@ type FormState = Record<string, string>;
 
 const BLURBS: Record<Provider, string> = {
   gmail:
-    "Connect the brand Gmail with Google. The sender alias is the From address, for example hello@curvay.co.uk. Manual tokens stay under Advanced.",
+    "Connect the brand Gmail with Google. The same consent also grants Google Ads for this store. The sender alias is the From address. Manual tokens stay under Advanced.",
+  google_ads:
+    "Uses the Google account from Connect with Google. Customer ID is this store's Ads account. Login customer ID is the MCC, when calls go through a manager account.",
   shopify:
     "Store domain plus the Dev Dashboard client ID and secret. The HQ exchanges those for a short-lived Admin API token. A legacy permanent access token still works if you have one.",
   cj: "One CJ account is shared by every store. The key is saved encrypted for Phase 2 cost of goods. The inbox does not call CJ.",
@@ -43,7 +45,9 @@ export function ConnectionsWorkspace({
           Credentials for {store.name} are encrypted with AES-256-GCM before they touch Postgres. The browser only ever sees masked values.
         </p>
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          {connections.map((connection) => (
+          {connections
+            .filter((connection) => connection.provider !== "paypal" || store.brandKey === "curvay")
+            .map((connection) => (
             <ConnectionCard
               key={connection.provider}
               store={store}
@@ -130,7 +134,13 @@ function ConnectionCard({
     }
   }
 
-  const title = { gmail: "Gmail", shopify: "Shopify Admin API", cj: "CJ Dropshipping", paypal: "PayPal" }[connection.provider];
+  const title = {
+    gmail: "Gmail",
+    shopify: "Shopify Admin API",
+    cj: "CJ Dropshipping",
+    paypal: "PayPal",
+    google_ads: "Google Ads",
+  }[connection.provider];
 
   return (
     <article className="rounded-2xl bg-white p-4 shadow-card ring-1 ring-slate-200">
@@ -175,6 +185,24 @@ function ConnectionCard({
             <Field label="Client ID" value={form.clientId ?? ""} onChange={(value) => set("clientId", value)} placeholder={connection.fields.clientIdMasked ?? ""} />
             <SecretField label="Client secret" saved={connection.fields.hasClientSecret} value={form.clientSecret ?? ""} onChange={(value) => set("clientSecret", value)} />
             <SecretField label="Legacy Admin API access token" saved={connection.fields.hasAccessToken} value={form.accessToken ?? ""} onChange={(value) => set("accessToken", value)} hint={connection.fields.accessTokenMasked} />
+          </>
+        )}
+        {connection.provider === "google_ads" && (
+          <>
+            {connection.fields.connectedEmail ? (
+              <p className="text-sm font-medium text-emerald-800">Connected via Google ({connection.fields.connectedEmail})</p>
+            ) : (
+              <p className="text-sm text-slate-600">Connect Gmail with Google to grant Ads access for this store.</p>
+            )}
+            <Field label="Customer ID" value={form.customerId ?? connection.fields.customerId ?? ""} onChange={(value) => set("customerId", value)} placeholder="123-456-7890" />
+            <Field label="Login customer ID (MCC)" value={form.loginCustomerId ?? connection.fields.loginCustomerId ?? ""} onChange={(value) => set("loginCustomerId", value)} placeholder="123-456-7890" />
+            <SecretField
+              label="Developer token"
+              saved={connection.fields.developerTokenStored}
+              value={form.developerToken ?? ""}
+              onChange={(value) => set("developerToken", value)}
+            />
+            <p className="text-xs text-slate-500">Leave the developer token blank to use GOOGLE_ADS_DEVELOPER_TOKEN when that env var is set. The value is never shown again.</p>
           </>
         )}
         {connection.provider === "cj" && (
@@ -243,7 +271,13 @@ function ConnectionCard({
               Sync inbox now
             </Button>
           )}
-          {connection.provider !== "gmail" && (
+          {connection.provider === "google_ads" && (
+            <Button type="button" disabled={busy !== null || !connection.fields.hasDeveloperToken} onClick={() => void submit("test")}>
+              {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {connection.fields.hasDeveloperToken ? "Test" : "Needs developer token"}
+            </Button>
+          )}
+          {connection.provider !== "gmail" && connection.provider !== "google_ads" && (
             <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
               {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Test connection
