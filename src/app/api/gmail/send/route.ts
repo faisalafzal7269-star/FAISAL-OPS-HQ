@@ -42,12 +42,16 @@ export async function POST(request: Request) {
       });
     }
 
+    const references = ticket.messages.map((message) => message.rfcMessageId).filter((id): id is string => Boolean(id));
+    const inReplyTo = references[references.length - 1] ?? null;
     const sent = await sendGmail({
       secret: { ...gmail, senderAlias: alias },
       to: ticket.customerEmail,
       subject: subject || ticket.draftSubject,
       body: messageBody,
       threadId: ticket.gmailThreadId,
+      inReplyTo,
+      references: references.join(" ") || inReplyTo,
     });
     if (!sent.ok) return jsonError(sent.message, 502);
     const updated = await addOutboundMessage(ticket.id, {

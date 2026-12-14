@@ -294,6 +294,14 @@ export function SupportInbox({
               <h2 className="text-sm font-semibold text-slate-950">{store.name} inbox</h2>
               <span className="text-xs text-slate-500">{storeTickets.length}</span>
             </div>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {store.gmailSyncError
+                ? `Sync error: ${store.gmailSyncError}`
+                : store.gmailSyncedAt
+                  ? `Last synced ${relativeTime(store.gmailSyncedAt)}`
+                  : "Not synced yet"}
+              {store.gmailPageToken ? " · still catching up" : ""}
+            </p>
             <label className="mt-3 flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-2 ring-1 ring-inset ring-slate-200">
               <Search className="h-4 w-4 text-slate-400" />
               <input
@@ -341,12 +349,20 @@ export function SupportInbox({
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <span className="text-sm font-medium text-slate-950">{ticket.customerName}</span>
+                    <span className={cn("text-sm text-slate-950", ticket.unread ? "font-semibold" : "font-medium")}>{ticket.customerName}</span>
                     <span className="shrink-0 text-[11px] text-slate-500">{relativeTime(ticket.lastMessageAt)}</span>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-slate-500">
                     {ticket.orderNumber} · {ticket.subject}
                   </p>
+                  {ticket.snippet && <p className="mt-0.5 truncate text-xs text-slate-400">{ticket.snippet}</p>}
+                  {!!ticket.labels?.length && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {ticket.labels.map((label) => (
+                        <Pill key={label}>{label}</Pill>
+                      ))}
+                    </div>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-1">
                     <Pill tone={paymentTone(ticket.paymentMethod)}>{ticket.paymentMethod}</Pill>
                     <Pill tone={riskTone(ticket.chargebackRisk)}>{ticket.chargebackRisk}</Pill>
@@ -368,6 +384,12 @@ export function SupportInbox({
                   <h2 className="text-base font-semibold text-slate-950">{selected.customerName}</h2>
                   <p className="text-xs text-slate-500">
                     {selected.customerEmail} · {selected.orderNumber}
+                    {selected.order.adminUrl ? (
+                      <>
+                        {" "}
+                        · <a className="text-indigo-700 underline" href={selected.order.adminUrl} target="_blank" rel="noreferrer">Shopify order</a>
+                      </>
+                    ) : null}
                   </p>
                 </div>
                 <label className="text-xs text-slate-500">
@@ -401,6 +423,11 @@ export function SupportInbox({
                       <span>{formatWhen(message.sentAt)}</span>
                     </div>
                     <p className="whitespace-pre-wrap">{message.body}</p>
+                    {!!message.attachments?.length && (
+                      <p className={cn("mt-2 text-[11px]", message.direction === "outbound" ? "text-slate-300" : "text-slate-500")}>
+                        {message.attachments.map((file) => file.filename).join(", ")}
+                      </p>
+                    )}
                   </article>
                 ))}
               </div>

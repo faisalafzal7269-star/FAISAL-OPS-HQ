@@ -78,29 +78,39 @@ function detectRisk(text: string, payment: string, fulfillment: string): "High" 
   return "Low";
 }
 
-function extractOrderNumber(text: string): string {
-  const match = text.match(/\b([A-Z]{2,4}-\d{3,8})\b/i);
-  return match ? match[1].toUpperCase() : "";
+export function extractOrderNumber(text: string): string {
+  const branded = text.match(/\b((?:CR|DR|B19|CV)[- ]?\d{3,8})\b/i);
+  if (branded) return branded[1].toUpperCase().replace(/\s+/, "-");
+  const dashed = text.match(/\b([A-Z]{2,4}-\d{3,8})\b/i);
+  return dashed ? dashed[1].toUpperCase() : "";
 }
 
 function wrapBase64(value: string): string {
   return value.replace(/.{1,76}/g, "$&\r\n").trim();
 }
 
-export function buildRawMessage(input: { from: string; to: string; subject: string; body: string }): string {
+export function buildRawMessage(input: {
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string | null;
+  references?: string | null;
+}): string {
   const subject = /^[\x00-\x7F]*$/.test(input.subject)
     ? input.subject
     : `=?UTF-8?B?${Buffer.from(input.subject, "utf8").toString("base64")}?=`;
-  const mime = [
+  const headers = [
     `From: ${input.from}`,
     `To: ${input.to}`,
     `Subject: ${subject}`,
+    input.inReplyTo ? `In-Reply-To: ${input.inReplyTo}` : "",
+    input.references ? `References: ${input.references}` : "",
     "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
-    "",
-    wrapBase64(Buffer.from(input.body, "utf8").toString("base64")),
-  ].join("\r\n");
+  ].filter(Boolean);
+  const mime = `${headers.join("\r\n")}\r\n\r\n${wrapBase64(Buffer.from(input.body, "utf8").toString("base64"))}`;
   return Buffer.from(mime)
     .toString("base64")
     .replace(/\+/g, "-")
@@ -286,6 +296,8 @@ export async function sendGmail(input: {
   subject: string;
   body: string;
   threadId?: string | null;
+  inReplyTo?: string | null;
+  references?: string | null;
 }): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   const alias = input.secret.senderAlias.trim();
   if (!alias || isRawMailbox(alias)) {
@@ -310,7 +322,14 @@ export async function sendGmail(input: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          raw: buildRawMessage({ from, to: input.to, subject: input.subject, body: input.body }),
+          raw: buildRawMessage({
+            from,
+            to: input.to,
+            subject: input.subject,
+            body: input.body,
+            inReplyTo: input.inReplyTo,
+            references: input.references,
+          }),
           threadId: input.threadId || undefined,
         }),
       },
@@ -349,6 +368,9 @@ export type GmailThreadImport = {
   draftLanguage: Language;
   order: OrderSnapshot;
   messages: MessageDTO[];
+  snippet?: string;
+  unread?: boolean;
+  labels?: string[];
 };
 
 export async function syncGmailInbox(
