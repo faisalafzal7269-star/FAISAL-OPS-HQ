@@ -23,6 +23,7 @@ import { OverviewWorkspace } from "./overview-workspace";
 import { PnlWorkspace } from "./pnl-workspace";
 import { RoadmapWorkspace } from "./roadmap-workspace";
 import { SupportInbox } from "./support-inbox";
+import { TechnicianWorkspace } from "./technician-workspace";
 import { ACCENT, BrandMark, Button, Modal, Pill, api, cn } from "./ui";
 
 const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof Inbox }> = [
@@ -32,7 +33,7 @@ const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof I
   { id: "listing", label: "Product Listing", phase: "Phase 2", icon: Tags },
   { id: "pnl", label: "P&L & COGS", phase: "Phase 2", icon: LineChart },
   { id: "research", label: "Product Research", phase: "Phase 3", icon: Search },
-  { id: "technician", label: "Store Technician", phase: "Phase 3", icon: Wrench },
+  { id: "technician", label: "Store Technician", phase: "Live", icon: Wrench },
 ];
 
 const CACHE_KEY = "faisal-ops-hq-v3";
@@ -449,6 +450,8 @@ export function OpsApp({
                 onNotify={notify}
                 onSync={syncInbox}
               />
+            ) : workspace === "technician" ? (
+              <TechnicianWorkspace store={active} stores={stores.filter(keepStore)} />
             ) : workspace === "pnl" ? (
               <PnlWorkspace key={active.id} store={active} />
             ) : (

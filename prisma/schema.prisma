@@ -159,6 +159,30 @@ model PnlExpense {
   store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
+model TechnicianMessage {
+  id        String   @id @default(cuid())
+  storeId   String
+  role      String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([storeId, createdAt])
+}
+
+model TechnicianProposal {
+  id        String   @id @default(cuid())
+  storeId   String
+  kind      String
+  summary   String
+  diff      String   @db.Text
+  payload   Json
+  status    String   @default("pending")
+  result    String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([storeId, status])
+}
+
 model PnlAudit {
   id        String   @id @default(cuid())
   storeId   String

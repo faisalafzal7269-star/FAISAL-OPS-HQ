@@ -1,4 +1,4 @@
-import { aiVendor } from "./demo";
+import { draftWithGrok } from "./technician";
 import {
   composeDraft,
   draftContextFrom,
@@ -24,7 +24,7 @@ function policyReply(ctx: DraftContext, customerLanguage: Language, instruction:
     ...composed,
     mode: "demo",
     provider: null,
-    notice: "Policy draft. Add OPENAI_API_KEY or ANTHROPIC_API_KEY to use a live model.",
+    notice: "Policy draft. The AI Gateway did not return a Grok draft.",
   };
 }
 
@@ -132,8 +132,6 @@ export async function runCommand(input: {
     chargebackRisk: input.ticket.chargebackRisk,
   });
   const fallback = () => policyReply(ctx, input.ticket.language, input.instruction, input.applied);
-  const provider = aiVendor();
-  if (!provider) return fallback();
 
   const thread = input.ticket.messages
     .map((message) => `${message.direction.toUpperCase()} ${message.fromName}:\n${message.body}`)
@@ -151,16 +149,16 @@ export async function runCommand(input: {
   ].join("\n\n");
 
   try {
-    const text = provider === "openai" ? await callOpenAI(systemPrompt(ctx), user) : await callAnthropic(systemPrompt(ctx), user);
+    const text = await draftWithGrok(systemPrompt(ctx), user);
     const parsed = parseModelJson(text);
     if (!parsed || violatesBrandVoice(parsed.draft, ctx.brandKey, parsed.language)) {
       const safe = fallback();
-      return { ...safe, mode: "fallback", provider, notice: "The model draft broke a brand rule, so the policy draft was used." };
+      return { ...safe, mode: "fallback", provider: null, notice: "The Grok draft broke a brand rule, so the policy draft was used." };
     }
-    return { ...parsed, mode: "live", provider, notice: null };
+    return { ...parsed, mode: "live", provider: null, notice: null };
   } catch (error) {
-    console.error("AI provider failed", provider, error instanceof Error ? error.message.split(" ")[0] : "error");
+    console.error("Grok draft failed", error instanceof Error ? error.message.split(" ")[0] : "error");
     const safe = fallback();
-    return { ...safe, mode: "fallback", provider, notice: "The model did not answer, so this draft used the brand policy." };
+    return { ...safe, mode: "fallback", provider: null, notice: "Grok did not answer, so this draft used the brand policy. Enable xAI on the Vercel AI Gateway if this keeps happening." };
   }
 }
