@@ -3,7 +3,7 @@
 import type { WorkspaceId } from "@/lib/types";
 import { Pill } from "./ui";
 
-const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl">, { phase: string; title: string; body: string; points: string[] }> = {
+const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research">, { phase: string; title: string; body: string; points: string[] }> = {
   listing: {
     phase: "Phase 2",
     title: "Product listing",
@@ -14,12 +14,6 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" |
       "The Shopify token saved under Connections is the same one this uploader will use.",
     ],
   },
-  research: {
-    phase: "Phase 3",
-    title: "Product research",
-    body: "A private shortlist for new products: supplier notes, landed cost, and which store it belongs to.",
-    points: ["No marketplace scraping in Phase 1.", "Research stays inside this HQ, next to the store it would be listed on."],
-  },
   technician: {
     phase: "Phase 3",
     title: "Store technician",
@@ -28,7 +22,7 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" |
   },
 };
 
-export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl"> }) {
+export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research"> }) {
   const page = COPY[workspace];
   return (
     <div className="h-full overflow-y-auto px-6 py-6">

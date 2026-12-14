@@ -22,6 +22,7 @@ import { ConnectionsWorkspace } from "./connections-workspace";
 import { OverviewWorkspace } from "./overview-workspace";
 import { PnlWorkspace } from "./pnl-workspace";
 import { RoadmapWorkspace } from "./roadmap-workspace";
+import { UploadWorkspace } from "./upload-workspace";
 import { SupportInbox } from "./support-inbox";
 import { ACCENT, BrandMark, Button, Modal, Pill, api, cn } from "./ui";
 
@@ -31,7 +32,7 @@ const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof I
   { id: "connections", label: "Connections & MCC", phase: "Live", icon: Cable },
   { id: "listing", label: "Product Listing", phase: "Phase 2", icon: Tags },
   { id: "pnl", label: "P&L & COGS", phase: "Phase 2", icon: LineChart },
-  { id: "research", label: "Product Research", phase: "Phase 3", icon: Search },
+  { id: "research", label: "Product Uploader", phase: "Live", icon: Search },
   { id: "technician", label: "Store Technician", phase: "Phase 3", icon: Wrench },
 ];
 
@@ -449,6 +450,8 @@ export function OpsApp({
                 onNotify={notify}
                 onSync={syncInbox}
               />
+            ) : workspace === "research" ? (
+              <UploadWorkspace store={active} stores={stores.filter(keepStore)} />
             ) : workspace === "pnl" ? (
               <PnlWorkspace key={active.id} store={active} />
             ) : (
