@@ -243,7 +243,7 @@ function ConnectionCard({
               value={form.developerToken ?? ""}
               onChange={(value) => set("developerToken", value)}
             />
-            <p className="text-xs text-slate-500">Leave the developer token blank to use GOOGLE_ADS_DEVELOPER_TOKEN when that env var is set. The value is never shown again.</p>
+            <p className="text-xs text-slate-500">A developer token is optional. Google ignores it. Ads access comes from the Cloud project that owns the OAuth client. The value is never shown again.</p>
           </>
         )}
         {connection.provider === "cj" && (
@@ -325,9 +325,9 @@ function ConnectionCard({
             </Button>
           )}
           {connection.provider === "google_ads" && (
-            <Button type="button" disabled={busy !== null || !connection.fields.hasDeveloperToken} onClick={() => void submit("test")}>
+            <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
               {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {connection.fields.hasDeveloperToken ? "Test" : "Needs developer token"}
+              Test
             </Button>
           )}
           {connection.provider !== "gmail" && connection.provider !== "google_ads" && (
