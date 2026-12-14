@@ -21,6 +21,10 @@ model Store {
   updatedAt     DateTime     @updatedAt
   connections   Connection[]
   tickets       Ticket[]
+  pnlEntries    PnlEntry[]
+  pnlSettings   PnlMonthSettings[]
+  pnlExpenses   PnlExpense[]
+  pnlAudits     PnlAudit[]
 }
 
 model Connection {
@@ -93,4 +97,70 @@ model Message {
   gmailId   String?
 
   @@index([ticketId, sentAt])
+}
+
+model PnlMonthSettings {
+  storeId          String
+  month            String
+  txnFeePct        Float
+  adsFxToReport    Float?
+  usdToReport      Float?
+  breakevenRoas    Float?
+  useActualFees    Boolean @default(false)
+  vatEnabled       Boolean @default(false)
+  vatRate          Float?
+  allocateFixed    Boolean @default(false)
+  store            Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, month])
+}
+
+model PnlEntry {
+  id            String   @id @default(cuid())
+  storeId       String
+  date          String
+  field         String
+  autoValue     String?
+  overrideValue String?
+  source        String   @default("SHEETS_IMPORT")
+  state         String   @default("EMPTY")
+  note          String?
+  updatedBy     String?
+  updatedAt     DateTime @updatedAt
+  store         Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, date, field])
+  @@index([storeId, date])
+}
+
+model PnlExpense {
+  id               String   @id @default(cuid())
+  storeId          String
+  name             String
+  category         String
+  amountNative     Float
+  currencyNative   String
+  fxRate           Float
+  amountReporting  Float
+  paidBy           String?
+  takenOut         Float?
+  note             String?
+  createdAt        DateTime @default(now())
+  store            Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+model PnlAudit {
+  id        String   @id @default(cuid())
+  storeId   String
+  date      String?
+  field     String?
+  at        DateTime @default(now())
+  actor     String
+  action    String
+  before    String?
+  after     String?
+  reason    String?
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, date])
 }
