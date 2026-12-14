@@ -32,7 +32,7 @@ const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof I
   { id: "technician", label: "Store Technician", phase: "Phase 3", icon: Wrench },
 ];
 
-const CACHE_KEY = "faisal-ops-hq-v2";
+const CACHE_KEY = "faisal-ops-hq-v3";
 
 function storeLine(store: { website: string; senderAlias: string }) {
   return store.website ? `${store.website} · ${store.senderAlias}` : store.senderAlias;
@@ -54,13 +54,8 @@ function readCache(): Cache {
   }
 }
 
-function mergeTickets(server: TicketDTO[], local: TicketDTO[]) {
-  const map = new Map(server.map((ticket) => [ticket.id, ticket]));
-  for (const ticket of local) {
-    const current = map.get(ticket.id);
-    if (!current || ticket.updatedAt > current.updatedAt) map.set(ticket.id, ticket);
-  }
-  return [...map.values()].filter((ticket) => ticket.storeId !== "store_valden" && ticket.storeId !== "store_noa");
+function liveTickets(server: TicketDTO[]) {
+  return server.filter((ticket) => !ticket.customerEmail.toLowerCase().endsWith("@example.com") && !ticket.orderNumber.toUpperCase().startsWith("DEMO"));
 }
 
 function mergeStores(server: StoreDTO[], local: StoreDTO[]) {
@@ -148,7 +143,7 @@ export function OpsApp({
         if (cancelled) return;
         const cache = readCache();
         const nextStores = mergeStores(storeResult.stores, cache.stores ?? []);
-        const nextTickets = mergeTickets(ticketResult.tickets, cache.tickets ?? []);
+        const nextTickets = liveTickets(ticketResult.tickets);
         const params = new URLSearchParams(window.location.search);
         const gmailStore = params.get("gmail") === "ok" || params.get("gmail") === "error" ? params.get("storeId") ?? "" : "";
         const nextActive =
@@ -177,7 +172,7 @@ export function OpsApp({
 
   useEffect(() => {
     if (!hydrated.current) return;
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ tickets, stores, activeId }));
+    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ stores, activeId }));
   }, [tickets, stores, activeId]);
 
   useEffect(() => {

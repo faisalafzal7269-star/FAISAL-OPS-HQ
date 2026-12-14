@@ -21,10 +21,10 @@ export async function GET(request: Request) {
     const snapshot = ticket?.order ?? null;
     const secret = await readProviderSecret(storeId, "shopify");
     if (!shopifyCredentialsReady(secret)) {
-      if (!snapshot) return jsonError("No Shopify connection and no sample order on this ticket.", 404);
+      if (!snapshot) return jsonError("Shopify is not connected for this store.", 404);
       return jsonOk({
         mode: "demo",
-        message: "Sample order. Connect the Shopify Admin API to load the live order.",
+        message: "Shopify is not connected for this store.",
         order: snapshot,
         paymentMethod: ticket?.paymentMethod ?? snapshot.paymentGateway,
       });

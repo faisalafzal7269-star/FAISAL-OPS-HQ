@@ -54,7 +54,13 @@ async function syncOne(storeId: string) {
         const looked = shopify.domain
           ? await lookupShopifyOrder(
               storeId,
-              { domain: shopify.domain, accessToken: shopify.accessToken, clientId: shopify.clientId, clientSecret: shopify.clientSecret },
+              {
+                domain: shopify.domain,
+                accessToken: shopify.accessToken,
+                clientId: shopify.clientId,
+                clientSecret: shopify.clientSecret,
+                tokenCache: shopify.tokenCache,
+              },
               {
                 orderNumber: thread.orderNumber !== "—" ? thread.orderNumber : undefined,
                 email: thread.customerEmail,

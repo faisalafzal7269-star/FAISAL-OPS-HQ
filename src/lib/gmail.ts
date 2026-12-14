@@ -78,11 +78,18 @@ function detectRisk(text: string, payment: string, fulfillment: string): "High" 
   return "Low";
 }
 
-export function extractOrderNumber(text: string): string {
-  const branded = text.match(/\b((?:CR|DR|B19|CV)[- ]?\d{3,8})\b/i);
-  if (branded) return branded[1].toUpperCase().replace(/\s+/, "-");
-  const dashed = text.match(/\b([A-Z]{2,4}-\d{3,8})\b/i);
-  return dashed ? dashed[1].toUpperCase() : "";
+export function extractOrderNumber(text: string, brandKey?: string): string {
+  const source = text || "";
+  const patterns: Record<string, RegExp> = {
+    curvay: /#?\b(CR\d{3,8})\b/i,
+    drenn: /#?\b(DR\d{3,8})\b/i,
+    blank19: /#?\b((?:B19|BL|BLANK)[- ]?\d{3,8})\b/i,
+  };
+  const preferred = brandKey ? patterns[brandKey] : undefined;
+  const match = preferred ? source.match(preferred) : null;
+  if (match) return match[1].toUpperCase().replace(/\s+/, "");
+  const any = source.match(/#?\b((?:CR|DR|B19)\d{3,8})\b/i);
+  return any ? any[1].toUpperCase() : "";
 }
 
 function wrapBase64(value: string): string {
