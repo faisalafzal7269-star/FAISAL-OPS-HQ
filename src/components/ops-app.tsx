@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConnectionPublic, MccPublic, StoreDTO, TicketDTO, WorkspaceId } from "@/lib/types";
 import { SignOutControl } from "./auth-buttons";
 import { ConnectionsWorkspace } from "./connections-workspace";
+import { PnlWorkspace } from "./pnl-workspace";
 import { RoadmapWorkspace } from "./roadmap-workspace";
 import { SupportInbox } from "./support-inbox";
 import { ACCENT, BrandMark, Button, Modal, Pill, api, cn } from "./ui";
@@ -413,6 +414,8 @@ export function OpsApp({
                 onNotify={notify}
                 onSync={syncInbox}
               />
+            ) : workspace === "pnl" ? (
+              <PnlWorkspace key={active.id} store={active} />
             ) : (
               <RoadmapWorkspace workspace={workspace} />
             )}
