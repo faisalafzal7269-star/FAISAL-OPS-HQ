@@ -147,6 +147,10 @@ function mapStore(row: {
   currency?: string;
   shopDomain?: string | null;
   adsCustomerId: string | null;
+  gmailHistoryId?: string | null;
+  gmailPageToken?: string | null;
+  gmailSyncedAt?: Date | string | null;
+  gmailSyncError?: string | null;
 }): StoreDTO {
   const brandKey = (BRAND_KEYS as string[]).includes(row.brandKey) ? (row.brandKey as BrandKey) : "custom";
   return {
@@ -159,6 +163,14 @@ function mapStore(row: {
     currency: row.currency ?? "GBP",
     shopDomain: row.shopDomain ?? null,
     adsCustomerId: row.adsCustomerId,
+    gmailHistoryId: row.gmailHistoryId ?? null,
+    gmailPageToken: row.gmailPageToken ?? null,
+    gmailSyncedAt: row.gmailSyncedAt
+      ? row.gmailSyncedAt instanceof Date
+        ? row.gmailSyncedAt.toISOString()
+        : row.gmailSyncedAt
+      : null,
+    gmailSyncError: row.gmailSyncError ?? null,
   };
 }
 
@@ -181,6 +193,9 @@ function mapTicket(row: {
   draftLanguage: string;
   lastMessageAt: Date;
   updatedAt: Date;
+  snippet?: string;
+  unread?: boolean;
+  labels?: Prisma.JsonValue;
   orderSnapshot: Prisma.JsonValue;
   messages: Array<{
     id: string;
@@ -190,6 +205,8 @@ function mapTicket(row: {
     body: string;
     sentAt: Date;
     gmailId: string | null;
+    rfcMessageId?: string | null;
+    attachments?: Prisma.JsonValue;
   }>;
 }): TicketRecord {
   const messages: MessageDTO[] = [...row.messages]
@@ -202,6 +219,14 @@ function mapTicket(row: {
       body: message.body,
       sentAt: message.sentAt.toISOString(),
       gmailId: message.gmailId,
+      rfcMessageId: message.rfcMessageId ?? null,
+      attachments: Array.isArray(message.attachments)
+        ? message.attachments.flatMap((item) => {
+            if (!item || typeof item !== "object") return [];
+            const file = item as { filename?: unknown; mimeType?: unknown; size?: unknown };
+            return [{ filename: String(file.filename ?? "file"), mimeType: String(file.mimeType ?? ""), size: Number(file.size ?? 0) }];
+          })
+        : [],
     }));
   return {
     id: row.id,
@@ -222,6 +247,9 @@ function mapTicket(row: {
     draftLanguage: asLanguage(row.draftLanguage),
     lastMessageAt: row.lastMessageAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    snippet: row.snippet ?? "",
+    unread: Boolean(row.unread),
+    labels: Array.isArray(row.labels) ? row.labels.filter((label): label is string => typeof label === "string") : [],
     order: parseOrder(row.orderSnapshot),
     messages,
   };
@@ -316,6 +344,32 @@ export async function updateStore(
   if (patch.brandKey) store.brandKey = patch.brandKey;
   if (patch.adsCustomerId !== undefined) store.adsCustomerId = patch.adsCustomerId;
   return clone(store);
+}
+
+export async function updateGmailSync(
+  storeId: string,
+  patch: { historyId: string | null; pageToken: string | null; error: string | null },
+): Promise<void> {
+  const syncedAt = new Date();
+  const saved = await useDb(async (db) => {
+    await db.store.update({
+      where: { id: storeId },
+      data: {
+        gmailHistoryId: patch.historyId,
+        gmailPageToken: patch.pageToken,
+        gmailSyncedAt: syncedAt,
+        gmailSyncError: patch.error,
+      },
+    });
+    return true;
+  });
+  if (saved.hit) return;
+  const store = memory().stores.find((item) => item.id === storeId);
+  if (!store) return;
+  store.gmailHistoryId = patch.historyId;
+  store.gmailPageToken = patch.pageToken;
+  store.gmailSyncedAt = syncedAt.toISOString();
+  store.gmailSyncError = patch.error;
 }
 
 export async function listTickets(storeId?: string): Promise<TicketDTO[]> {
@@ -488,6 +542,9 @@ export async function upsertGmailThread(input: {
   draftLanguage: TicketRecord["language"];
   order: OrderSnapshot;
   messages: MessageDTO[];
+  snippet?: string;
+  unread?: boolean;
+  labels?: string[];
 }): Promise<"created" | "updated"> {
   const fromDb = await useDb(async (db) => {
     const existing = await db.ticket.findFirst({
@@ -514,6 +571,9 @@ export async function upsertGmailThread(input: {
           draftTranslation: input.draftTranslation,
           draftLanguage: input.draftLanguage,
           lastMessageAt: new Date(input.messages[input.messages.length - 1]?.sentAt ?? Date.now()),
+          snippet: input.snippet ?? "",
+          unread: Boolean(input.unread),
+          labels: (input.labels ?? []) as Prisma.InputJsonValue,
           orderSnapshot: input.order as Prisma.InputJsonValue,
           messages: {
             create: input.messages.map((message) => ({
@@ -524,6 +584,8 @@ export async function upsertGmailThread(input: {
               body: message.body,
               sentAt: new Date(message.sentAt),
               gmailId: message.gmailId,
+              rfcMessageId: message.rfcMessageId ?? null,
+              attachments: (message.attachments ?? []) as Prisma.InputJsonValue,
             })),
           },
         },
@@ -543,18 +605,26 @@ export async function upsertGmailThread(input: {
           body: message.body,
           sentAt: new Date(message.sentAt),
           gmailId: message.gmailId,
+          rfcMessageId: message.rfcMessageId ?? null,
+          attachments: (message.attachments ?? []) as Prisma.InputJsonValue,
         })),
       });
-      const latest = fresh[fresh.length - 1];
-      await db.ticket.update({
-        where: { id: existing.id },
-        data: {
-          lastMessageAt: new Date(latest.sentAt),
-          status: existing.status === "resolved" ? existing.status : "needs_reply",
-          subject: input.subject,
-        },
-      });
     }
+    const latest = input.messages[input.messages.length - 1];
+    await db.ticket.update({
+      where: { id: existing.id },
+      data: {
+        lastMessageAt: latest ? new Date(latest.sentAt) : undefined,
+        status: fresh.length && existing.status !== "resolved" ? "needs_reply" : undefined,
+        subject: input.subject,
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        orderNumber: input.orderNumber,
+        snippet: input.snippet ?? "",
+        unread: Boolean(input.unread),
+        labels: (input.labels ?? []) as Prisma.InputJsonValue,
+      },
+    });
     return "updated" as const;
   });
   if (fromDb.hit) return fromDb.value;
@@ -583,6 +653,9 @@ export async function upsertGmailThread(input: {
       draftLanguage: input.draftLanguage,
       lastMessageAt: input.messages[input.messages.length - 1]?.sentAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      snippet: input.snippet ?? "",
+      unread: Boolean(input.unread),
+      labels: input.labels ?? [],
       order: input.order,
       messages: input.messages,
     });
@@ -591,11 +664,14 @@ export async function upsertGmailThread(input: {
   const known = new Set(existing.messages.map((message) => message.gmailId).filter(Boolean));
   const fresh = input.messages.filter((message) => message.gmailId && !known.has(message.gmailId));
   existing.messages.push(...fresh);
+  existing.subject = input.subject;
+  existing.snippet = input.snippet ?? existing.snippet;
+  existing.unread = Boolean(input.unread);
+  existing.labels = input.labels ?? existing.labels;
   if (fresh.length) {
     existing.lastMessageAt = fresh[fresh.length - 1].sentAt;
     existing.updatedAt = new Date().toISOString();
     if (existing.status !== "resolved") existing.status = "needs_reply";
-    existing.subject = input.subject;
   }
   return "updated";
 }

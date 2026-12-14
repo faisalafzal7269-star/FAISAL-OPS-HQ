@@ -41,6 +41,7 @@ export type OrderSnapshot = {
   trackingUrl: string | null;
   lineItems: LineItem[];
   riskNotes: string[];
+  adminUrl?: string | null;
 };
 
 export type MessageDTO = {
@@ -51,6 +52,8 @@ export type MessageDTO = {
   body: string;
   sentAt: string;
   gmailId: string | null;
+  rfcMessageId?: string | null;
+  attachments?: Array<{ filename: string; mimeType: string; size: number }>;
 };
 
 export type TicketDTO = {
@@ -71,6 +74,9 @@ export type TicketDTO = {
   draftLanguage: Language;
   lastMessageAt: string;
   updatedAt: string;
+  snippet?: string;
+  unread?: boolean;
+  labels?: string[];
   order: OrderSnapshot;
   messages: MessageDTO[];
 };
@@ -89,6 +95,10 @@ export type StoreDTO = {
   currency: string;
   shopDomain: string | null;
   adsCustomerId: string | null;
+  gmailSyncedAt?: string | null;
+  gmailSyncError?: string | null;
+  gmailHistoryId?: string | null;
+  gmailPageToken?: string | null;
 };
 
 export type ConnectionFields = {

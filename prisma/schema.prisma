@@ -15,8 +15,12 @@ model Store {
   senderAlias   String
   website       String   @default("")
   currency      String   @default("GBP")
-  shopDomain    String?
-  adsCustomerId String?
+  shopDomain      String?
+  adsCustomerId   String?
+  gmailHistoryId  String?
+  gmailPageToken  String?
+  gmailSyncedAt   DateTime?
+  gmailSyncError  String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   connections   Connection[]
@@ -77,6 +81,9 @@ model Ticket {
   draftTranslation String?   @db.Text
   draftLanguage    String
   lastMessageAt    DateTime
+  snippet          String    @default("")
+  unread           Boolean   @default(false)
+  labels           Json      @default("[]")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   orderSnapshot    Json
@@ -93,8 +100,10 @@ model Message {
   fromName  String
   fromEmail String
   body      String   @db.Text
-  sentAt    DateTime
-  gmailId   String?
+  sentAt        DateTime
+  gmailId       String?
+  rfcMessageId  String?
+  attachments   Json      @default("[]")
 
   @@index([ticketId, sentAt])
 }

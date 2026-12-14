@@ -235,7 +235,7 @@ export function OpsApp({
     if (!active) return;
     setSyncing(true);
     try {
-      const result = await api<{ message: string; mode: string; tickets: TicketDTO[] }>(
+      const result = await api<{ message: string; mode: string; tickets: TicketDTO[]; syncedAt?: string | null; syncError?: string | null; done?: boolean }>(
         `/api/gmail/sync?storeId=${encodeURIComponent(active.id)}`,
         { method: "POST", body: "{}" },
       );
@@ -247,13 +247,30 @@ export function OpsApp({
         }
         return [...map.values()];
       });
-      notify(result.message, result.mode === "demo" ? "warn" : "ok");
+      notify(result.message, result.mode === "demo" || result.syncError ? "warn" : "ok");
+      if (result.syncedAt || result.syncError) {
+        setStores((current) =>
+          current.map((store) =>
+            store.id === active.id
+              ? { ...store, gmailSyncedAt: result.syncedAt ?? store.gmailSyncedAt, gmailSyncError: result.syncError ?? null, gmailPageToken: result.done ? null : store.gmailPageToken || "more" }
+              : store,
+          ),
+        );
+      }
     } catch (syncError) {
       notify(syncError instanceof Error ? syncError.message : "Sync failed.", "warn");
     } finally {
       setSyncing(false);
     }
   }
+
+  const syncedStores = useRef(new Set<string>());
+  useEffect(() => {
+    if (loading || !active || workspace !== "support") return;
+    if (syncedStores.current.has(active.id)) return;
+    syncedStores.current.add(active.id);
+    void syncInbox();
+  }, [loading, active?.id, workspace]);
 
   const connectionsReady = Boolean(active && connectionsFor === active.id);
   const gmail = connectionsReady ? connections.find((item) => item.provider === "gmail") : undefined;

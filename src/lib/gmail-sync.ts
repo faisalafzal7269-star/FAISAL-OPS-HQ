@@ -1,0 +1,292 @@
+import { composeDraft, defaultFlags, type DraftContext } from "./drafter";
+import { replySubject } from "./format";
+import { detectCategory, detectLanguage, extractOrderNumber, type GmailThreadImport } from "./gmail";
+import { googleAccessToken } from "./google";
+import { requestJson } from "./remote";
+import type { GmailSecret, MessageDTO, OrderSnapshot, StoreDTO } from "./types";
+
+const BACKFILL_QUERY =
+  "newer_than:90d (in:inbox OR in:sent) -in:spam -in:trash -category:promotions -category:social";
+
+const LABEL_NAMES: Record<string, string> = {
+  INBOX: "Inbox",
+  SENT: "Sent",
+  UNREAD: "Unread",
+  IMPORTANT: "Important",
+  STARRED: "Starred",
+  CATEGORY_PERSONAL: "Primary",
+  CATEGORY_UPDATES: "Updates",
+  CATEGORY_FORUMS: "Forums",
+};
+
+export type GmailSyncCursor = {
+  historyId: string | null;
+  pageToken: string | null;
+};
+
+export type GmailSyncBatch = {
+  threads: GmailThreadImport[];
+  historyId: string | null;
+  pageToken: string | null;
+  done: boolean;
+};
+
+type GmailHeader = { name: string; value: string };
+type GmailPart = {
+  mimeType?: string;
+  filename?: string;
+  headers?: GmailHeader[];
+  body?: { data?: string; size?: number; attachmentId?: string };
+  parts?: GmailPart[];
+};
+
+function header(headers: GmailHeader[] | undefined, name: string): string {
+  return headers?.find((item) => item.name.toLowerCase() === name.toLowerCase())?.value ?? "";
+}
+
+function decode(data?: string): string {
+  if (!data) return "";
+  const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
+  return Buffer.from(normalized, "base64").toString("utf8");
+}
+
+function collectText(part: GmailPart | undefined): string {
+  if (!part) return "";
+  if (part.mimeType === "text/plain" && part.body?.data) return decode(part.body.data);
+  if (part.parts) {
+    const plain = part.parts.map(collectText).find(Boolean);
+    if (plain) return plain;
+  }
+  if (part.mimeType === "text/html" && part.body?.data) {
+    return decode(part.body.data)
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return "";
+}
+
+function attachments(part: GmailPart | undefined, found: Array<{ filename: string; mimeType: string; size: number }> = []) {
+  if (!part) return found;
+  if (part.filename && (part.body?.attachmentId || (part.body?.size ?? 0) > 0)) {
+    found.push({ filename: part.filename, mimeType: part.mimeType || "application/octet-stream", size: part.body?.size || 0 });
+  }
+  for (const child of part.parts || []) attachments(child, found);
+  return found;
+}
+
+function parseAddress(value: string): { name: string; email: string } {
+  const match = value.match(/^(.*)<([^>]+)>$/);
+  if (!match) return { name: value.trim(), email: value.trim() };
+  return { name: match[1].replace(/"/g, "").trim() || match[2].trim(), email: match[2].trim() };
+}
+
+function labelName(id: string): string | null {
+  if (LABEL_NAMES[id]) return LABEL_NAMES[id];
+  if (id.startsWith("CATEGORY_") || id.startsWith("CHAT")) return null;
+  return null;
+}
+
+function ownAddresses(store: StoreDTO, mailbox: string): Set<string> {
+  return new Set(
+    [store.senderAlias, mailbox, store.brandKey === "curvay" ? "curvayofficial@gmail.com" : "", store.brandKey === "drenn" ? "thedrennstore@gmail.com" : "", store.brandKey === "blank19" ? "shopblank19@gmail.com" : ""]
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+async function gmailGet(accessToken: string, path: string) {
+  return requestJson(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { Authorization: `Bearer ${accessToken}` } }, [accessToken]);
+}
+
+function placeholderOrder(orderNumber: string, sentAt: string, currency: string): OrderSnapshot {
+  return {
+    orderNumber,
+    orderedAt: sentAt,
+    total: "0.00",
+    currency,
+    paymentGateway: "Unknown",
+    financialStatus: "PAID",
+    fulfillmentStatus: "UNFULFILLED",
+    carrier: null,
+    trackingNumber: null,
+    trackingUrl: null,
+    lineItems: [],
+    riskNotes: orderNumber === "—" ? [] : ["Imported from Gmail. Open the order to refresh Shopify."],
+  };
+}
+
+export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: string, rawMessages: Array<Record<string, unknown>>): GmailThreadImport | null {
+  const ours = ownAddresses(store, mailbox);
+  const messages: MessageDTO[] = [];
+  const labels = new Set<string>();
+  let unread = false;
+  let subject = "";
+  let snippet = "";
+  let customerName = "";
+  let customerEmail = "";
+  for (const raw of rawMessages) {
+    const payload = raw.payload as GmailPart | undefined;
+    const headers = payload?.headers;
+    const from = parseAddress(header(headers, "From"));
+    const to = parseAddress(header(headers, "To"));
+    subject = header(headers, "Subject") || subject;
+    snippet = typeof raw.snippet === "string" ? raw.snippet : snippet;
+    const labelIds = Array.isArray(raw.labelIds) ? raw.labelIds.map(String) : [];
+    if (labelIds.includes("UNREAD")) unread = true;
+    for (const id of labelIds) {
+      const name = labelName(id);
+      if (name) labels.add(name);
+    }
+    const outbound = ours.has(from.email.toLowerCase());
+    if (!outbound && from.email) {
+      customerName = from.name || from.email;
+      customerEmail = from.email;
+    } else if (!customerEmail && to.email && !ours.has(to.email.toLowerCase())) {
+      customerName = to.name || to.email;
+      customerEmail = to.email;
+    }
+    const rfc = header(headers, "Message-ID") || header(headers, "Message-Id");
+    messages.push({
+      id: `msg_${String(raw.id || "").slice(0, 12) || Math.random().toString(16).slice(2)}`,
+      direction: outbound ? "outbound" : "inbound",
+      fromName: from.name || from.email || "Unknown",
+      fromEmail: from.email,
+      body: collectText(payload).slice(0, 12000) || (typeof raw.snippet === "string" ? raw.snippet : "(No text body)"),
+      sentAt: new Date(Number(raw.internalDate) || Date.now()).toISOString(),
+      gmailId: typeof raw.id === "string" ? raw.id : null,
+      rfcMessageId: rfc || null,
+      attachments: attachments(payload),
+    });
+  }
+  if (!messages.length || !customerEmail || ours.has(customerEmail.toLowerCase())) return null;
+  messages.sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+  const inbound = [...messages].reverse().find((message) => message.direction === "inbound");
+  const corpus = `${subject}\n${snippet}\n${inbound?.body ?? ""}`;
+  const language = detectLanguage(corpus);
+  const orderNumber = extractOrderNumber(corpus) || "—";
+  const category = detectCategory(corpus, "UNFULFILLED");
+  const order = placeholderOrder(orderNumber, messages[0].sentAt, store.currency || "GBP");
+  const ctx: DraftContext = {
+    brandKey: store.brandKey,
+    storeName: store.name,
+    senderAlias: store.senderAlias,
+    customerName: customerName || customerEmail,
+    orderNumber,
+    category,
+    fulfillmentStatus: "UNFULFILLED",
+    carrier: null,
+    chargebackRisk: "Low",
+  };
+  const draft = composeDraft(ctx, defaultFlags({ ...ctx, language }));
+  return {
+    storeId: store.id,
+    gmailThreadId: threadId,
+    customerName: customerName || customerEmail,
+    customerEmail,
+    orderNumber,
+    subject: subject || "(No subject)",
+    language,
+    paymentMethod: "Unknown",
+    chargebackRisk: "Low",
+    category,
+    draftSubject: replySubject(subject || "Your order"),
+    draftBody: draft.draft,
+    draftTranslation: draft.translation,
+    draftLanguage: draft.language,
+    order,
+    messages,
+    snippet: snippet.slice(0, 240),
+    unread,
+    labels: [...labels],
+  };
+}
+
+export async function syncGmailBatch(
+  secret: GmailSecret,
+  store: StoreDTO,
+  cursor: GmailSyncCursor,
+): Promise<{ ok: true; batch: GmailSyncBatch } | { ok: false; message: string; resetHistory?: boolean }> {
+  const token = await googleAccessToken(secret);
+  if (!token.ok) return token;
+  const profile = await gmailGet(token.accessToken, "profile");
+  if (!profile.ok) return { ok: false, message: `Gmail profile failed (${profile.status}).` };
+  const mailbox =
+    profile.json && typeof profile.json === "object" && "emailAddress" in profile.json
+      ? String((profile.json as { emailAddress?: string }).emailAddress || "")
+      : "";
+  const currentHistory =
+    profile.json && typeof profile.json === "object" && "historyId" in profile.json
+      ? String((profile.json as { historyId?: string }).historyId || "")
+      : "";
+
+  if (cursor.historyId && !cursor.pageToken) {
+    const history = await gmailGet(
+      token.accessToken,
+      `history?startHistoryId=${encodeURIComponent(cursor.historyId)}&historyTypes=messageAdded&historyTypes=labelAdded&historyTypes=labelRemoved&maxResults=100`,
+    );
+    if (history.status === 404) return { ok: false, message: "Gmail history expired.", resetHistory: true };
+    if (!history.ok) return { ok: false, message: `Gmail history failed (${history.status}).` };
+    const records =
+      history.json && typeof history.json === "object" && "history" in history.json
+        ? ((history.json as { history?: Array<{ messagesAdded?: Array<{ message?: { id?: string; threadId?: string } }> }> }).history ?? [])
+        : [];
+    const threadIds = new Set<string>();
+    for (const record of records) {
+      for (const added of record.messagesAdded || []) {
+        if (added.message?.threadId) threadIds.add(added.message.threadId);
+      }
+    }
+    const threads = await loadThreads(token.accessToken, mailbox, store, [...threadIds].slice(0, 40));
+    const nextHistory =
+      history.json && typeof history.json === "object" && "historyId" in history.json
+        ? String((history.json as { historyId?: string }).historyId || currentHistory)
+        : currentHistory;
+    return { ok: true, batch: { threads, historyId: nextHistory || currentHistory, pageToken: null, done: true } };
+  }
+
+  const page = cursor.pageToken ? `&pageToken=${encodeURIComponent(cursor.pageToken)}` : "";
+  const list = await gmailGet(
+    token.accessToken,
+    `messages?maxResults=50&q=${encodeURIComponent(BACKFILL_QUERY)}${page}`,
+  );
+  if (!list.ok) {
+    const scope = list.status === 403 ? " The refresh token needs gmail.readonly." : "";
+    return { ok: false, message: `Gmail list failed (${list.status}).${scope}` };
+  }
+  const messages =
+    list.json && typeof list.json === "object" && "messages" in list.json
+      ? ((list.json as { messages?: Array<{ id?: string; threadId?: string }> }).messages ?? [])
+      : [];
+  const threadIds = [...new Set(messages.map((message) => message.threadId).filter((id): id is string => Boolean(id)))];
+  const threads = await loadThreads(token.accessToken, mailbox, store, threadIds);
+  const next =
+    list.json && typeof list.json === "object" && "nextPageToken" in list.json
+      ? String((list.json as { nextPageToken?: string }).nextPageToken || "")
+      : "";
+  return {
+    ok: true,
+    batch: {
+      threads,
+      historyId: next ? cursor.historyId : currentHistory || null,
+      pageToken: next || null,
+      done: !next,
+    },
+  };
+}
+
+async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO, threadIds: string[]): Promise<GmailThreadImport[]> {
+  const threads: GmailThreadImport[] = [];
+  for (const threadId of threadIds) {
+    const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=full`);
+    if (!result.ok || !result.json || typeof result.json !== "object") continue;
+    const rawMessages =
+      "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)
+        ? ((result.json as { messages: Array<Record<string, unknown>> }).messages)
+        : [];
+    const parsed = threadFromGmail(store, mailbox, threadId, rawMessages);
+    if (parsed) threads.push(parsed);
+  }
+  return threads;
+}
