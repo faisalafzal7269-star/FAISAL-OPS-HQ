@@ -1,4 +1,4 @@
-import { defaultGmailAlias, resolveStoredGmail, testGmail } from "@/lib/gmail";
+import { defaultGmailAlias, resolveStoredGmail, saveSendAsStatus, testGmail } from "@/lib/gmail";
 import { appOrigin, gmailRedirectUri, openConnectState, publicConnectMessage } from "@/lib/gmail-connect";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { getStore, markProviderTest, readProviderSecret, updateStore, writeProviderSecret } from "@/lib/repository";
@@ -130,7 +130,8 @@ export async function GET(request: Request) {
       senderAlias,
       connectedEmail,
     });
-    const tested = saved ? await testGmail(saved) : { ok: false, message: "Gmail credentials could not be resolved." };
+    const tested = saved ? await testGmail(saved) : { ok: false, message: "Gmail credentials could not be resolved.", sendAs: null };
+    if (tested.sendAs) await saveSendAsStatus(storeId, tested.sendAs);
     await markProviderTest(storeId, "gmail", tested.ok, tested.message);
     if (!tested.ok) return back(origin, storeId, "error", tested.message);
     const who = connectedEmail ? `Connected as ${connectedEmail}.` : "Gmail connected.";

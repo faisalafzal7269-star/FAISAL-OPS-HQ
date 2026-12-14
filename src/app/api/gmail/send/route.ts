@@ -1,4 +1,4 @@
-import { resolveStoredGmail, sendGmail } from "@/lib/gmail";
+import { defaultGmailAlias, isRawMailbox, resolveStoredGmail, sendGmail } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { addOutboundMessage, getStore, getTicketRecord, readProviderSecret } from "@/lib/repository";
@@ -24,23 +24,26 @@ export async function POST(request: Request) {
 
     const secret = await readProviderSecret(store.id, "gmail");
     const gmail = resolveStoredGmail(secret);
-    const fromAlias = gmail?.senderAlias || secret?.senderAlias || store.senderAlias;
+    const alias = (secret?.senderAlias || "").trim() || (gmail ? "" : defaultGmailAlias(store));
+    if (!alias || isRawMailbox(alias)) {
+      return jsonError("Set a verified brand sender alias. Nothing was sent from the Gmail address.", 400);
+    }
     if (!gmail) {
       const updated = await addOutboundMessage(ticket.id, {
         fromName: store.name,
-        fromEmail: fromAlias,
+        fromEmail: alias,
         body: messageBody,
         subject: subject || ticket.draftSubject,
       });
       return jsonOk({
         mode: "demo",
-        message: `Preview only. Nothing was sent from ${fromAlias}. The reply is in the thread so you can see the flow.`,
+        message: `Preview only. Nothing was sent from ${alias}. The reply is in the thread so you can see the flow.`,
         ticket: updated,
       });
     }
 
     const sent = await sendGmail({
-      secret: { ...gmail, senderAlias: fromAlias },
+      secret: { ...gmail, senderAlias: alias },
       to: ticket.customerEmail,
       subject: subject || ticket.draftSubject,
       body: messageBody,
@@ -49,13 +52,13 @@ export async function POST(request: Request) {
     if (!sent.ok) return jsonError(sent.message, 502);
     const updated = await addOutboundMessage(ticket.id, {
       fromName: store.name,
-      fromEmail: fromAlias,
+      fromEmail: alias,
       body: messageBody,
       subject: subject || ticket.draftSubject,
     });
     return jsonOk({
       mode: "live",
-      message: `Reply sent from ${fromAlias}.`,
+      message: `Reply sent from ${alias}.`,
       ticket: updated,
     });
   } catch (error) {

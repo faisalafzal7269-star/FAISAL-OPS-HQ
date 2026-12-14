@@ -155,6 +155,11 @@ function ConnectionCard({
             {connection.fields.connectedEmail && (
               <p className="text-sm font-medium text-emerald-800">Connected as {connection.fields.connectedEmail}</p>
             )}
+            {connection.fields.sendAsVerified && connection.fields.sendAsAlias ? (
+              <p className="text-sm font-medium text-emerald-800">Sends as {connection.fields.sendAsAlias} ✓</p>
+            ) : connection.fields.sendAsWarning ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">{connection.fields.sendAsWarning}</p>
+            ) : null}
             <a
               href={`/api/connections/gmail/start?storeId=${encodeURIComponent(storeId)}`}
               className="inline-flex items-center justify-center rounded-lg bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"

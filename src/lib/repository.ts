@@ -618,6 +618,9 @@ function blankFields(provider: Provider, store: StoreDTO | null): ConnectionFiel
     loginCustomerId: null,
     hasDeveloperToken: Boolean(process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()),
     developerTokenStored: false,
+    sendAsVerified: null,
+    sendAsAlias: null,
+    sendAsWarning: null,
   };
 }
 
@@ -634,6 +637,9 @@ function fieldsFromSecret(provider: Provider, secret: Record<string, string>, st
       hasRefreshToken: Boolean(secret.refreshToken),
       connectedEmail: secret.connectedEmail || null,
       useAppClient: secret.useAppClient === "true",
+      sendAsVerified: secret.sendAsVerified === "true" ? true : secret.sendAsVerified === "false" ? false : null,
+      sendAsAlias: secret.sendAsAlias || null,
+      sendAsWarning: secret.sendAsWarning || null,
     };
   }
   if (provider === "google_ads") {
