@@ -317,7 +317,7 @@ async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO
     threadIds
       .map(
         (id, index) =>
-          `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <item${index}>\r\n\r\nGET /gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full\r\n`,
+          `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <item${index}>\r\n\r\nGET /gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=metadata\r\n`,
       )
       .join("") + `--${boundary}--`;
   const response = await fetch("https://gmail.googleapis.com/batch/gmail/v1", {
@@ -335,7 +335,7 @@ async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO
   if (threads.length) return threads;
   const fallback: GmailThreadImport[] = [];
   for (const threadId of threadIds.slice(0, 10)) {
-    const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=full`);
+    const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=metadata`);
     if (!result.ok || !result.json || typeof result.json !== "object") continue;
     const rawMessages =
       "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)

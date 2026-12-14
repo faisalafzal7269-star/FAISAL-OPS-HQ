@@ -79,7 +79,7 @@ async function syncOne(storeId: string, step = 0) {
     await reclassifyStore(storeId);
     const deadline = Date.now() + 18_000;
     let rounds = 0;
-    while (Date.now() < deadline && rounds < 3 && !done && !error) {
+    while (Date.now() < deadline && rounds < 2 && !done && !error) {
       rounds += 1;
       const result = await syncGmailBatch({ ...gmail, senderAlias: gmail.senderAlias || store.senderAlias }, store, cursor);
       if (!result.ok) {
