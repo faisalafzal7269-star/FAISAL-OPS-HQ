@@ -16,6 +16,7 @@ export type FinancialStatus = "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED";
 export type FulfillmentStatus = "DELIVERED" | "IN_TRANSIT" | "UNFULFILLED";
 export type WorkspaceId =
   | "overview"
+  | "disputes"
   | "support"
   | "connections"
   | "listing"

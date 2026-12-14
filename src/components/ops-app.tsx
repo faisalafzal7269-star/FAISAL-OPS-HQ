@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldAlert,
   Tags,
   Wrench,
 } from "lucide-react";
@@ -23,12 +24,14 @@ import { OverviewWorkspace } from "./overview-workspace";
 import { PnlWorkspace } from "./pnl-workspace";
 import { RoadmapWorkspace } from "./roadmap-workspace";
 import { UploadWorkspace } from "./upload-workspace";
+import { DisputesWorkspace } from "./disputes-workspace";
 import { SupportInbox } from "./support-inbox";
 import { TechnicianWorkspace } from "./technician-workspace";
 import { ACCENT, BrandMark, Button, Modal, Pill, api, cn } from "./ui";
 
 const NAV: Array<{ id: WorkspaceId; label: string; phase: string; icon: typeof Inbox }> = [
   { id: "overview", label: "Store Overview", phase: "Live", icon: BarChart3 },
+  { id: "disputes", label: "Disputes", phase: "Live", icon: ShieldAlert },
   { id: "support", label: "Customer Support", phase: "Live", icon: Inbox },
   { id: "connections", label: "Connections & MCC", phase: "Live", icon: Cable },
   { id: "listing", label: "Product Listing", phase: "Phase 2", icon: Tags },
@@ -424,6 +427,8 @@ export function OpsApp({
               <div className="p-8 text-sm text-rose-700">{error}</div>
             ) : !active || !mcc ? (
               <div className="p-8 text-sm text-slate-500">No store is available yet.</div>
+            ) : workspace === "disputes" ? (
+              <DisputesWorkspace stores={stores.filter(keepStore)} />
             ) : workspace === "overview" ? (
               <OverviewWorkspace key={active.id} store={active} stores={stores.filter(keepStore)} />
             ) : workspace === "support" ? (

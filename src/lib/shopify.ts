@@ -274,7 +274,12 @@ export async function shopifyAdminGet(storeId: string, secret: ShopifySecret, pa
   return shopifyGet(storeId, secret, path);
 }
 
-export async function shopifyGraphql(storeId: string, secret: ShopifySecret, query: string) {
+export async function shopifyGraphql(
+  storeId: string,
+  secret: ShopifySecret,
+  query: string,
+  variables?: Record<string, unknown>,
+) {
   const issued = await getShopifyToken(storeId, secret);
   if (!issued.ok) return { ok: false as const, status: 401, json: null, errorText: issued.message };
   const send = (token: string) =>
@@ -287,7 +292,7 @@ export async function shopifyGraphql(storeId: string, secret: ShopifySecret, que
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ query }),
+        body: JSON.stringify({ query, variables }),
       },
       [token, secret.clientSecret, secret.accessToken],
     );

@@ -3,7 +3,7 @@
 import type { WorkspaceId } from "@/lib/types";
 import { Pill } from "./ui";
 
-const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician">, { phase: string; title: string; body: string; points: string[] }> = {
+const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician" | "disputes">, { phase: string; title: string; body: string; points: string[] }> = {
   listing: {
     phase: "Phase 2",
     title: "Product listing",
@@ -16,7 +16,7 @@ const COPY: Record<Exclude<WorkspaceId, "support" | "connections" | "overview" |
   },
 };
 
-export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician"> }) {
+export function RoadmapWorkspace({ workspace }: { workspace: Exclude<WorkspaceId, "support" | "connections" | "overview" | "pnl" | "research" | "technician" | "disputes"> }) {
   const page = COPY[workspace];
   return (
     <div className="h-full overflow-y-auto px-6 py-6">
