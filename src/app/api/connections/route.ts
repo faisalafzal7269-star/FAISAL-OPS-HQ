@@ -228,7 +228,6 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
   }
   if (provider === "google_ads") {
     const developerToken = secret.developerToken?.trim() || process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || "";
-    if (!developerToken) return { ok: false, message: "Needs developer token" };
     const refreshToken = secret.refreshToken?.trim() || "";
     const useApp = secret.useAppClient === "true";
     const clientId = (useApp ? process.env.GOOGLE_CLIENT_ID : secret.clientId)?.trim() ?? "";
@@ -242,6 +241,7 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
       refreshToken,
       developerToken,
       loginCustomerId: secret.loginCustomerId,
+      customerId: secret.customerId,
     });
   }
   if (provider === "cj") return testCj({ apiKey: secret.apiKey });
@@ -280,13 +280,13 @@ async function handleMcc(action: "save" | "test", credentials: Record<string, un
     refreshToken: keep(text(credentials.refreshToken, 2000), previous.refreshToken),
   };
 
-  const hasSecrets = Boolean(next.developerToken && next.clientId && next.clientSecret && next.refreshToken && next.managerAccountId);
+  const hasSecrets = Boolean(next.clientId && next.clientSecret && next.refreshToken && next.managerAccountId);
   let storage: "postgres" | "memory" | "none" = "none";
   if (action === "save" && hasSecrets) storage = await writeMccSecret(next);
 
   let test: { ok: boolean; message: string } | null = null;
   if (action === "test") {
-    if (!hasSecrets) throw new Error("MCC needs a manager account ID, developer token, client ID, client secret, and refresh token.");
+    if (!hasSecrets) throw new Error("MCC needs a manager account ID, client ID, client secret, and refresh token. A developer token is optional.");
     test = await testMcc(next);
     await markMccTest(test.ok, test.message);
   }

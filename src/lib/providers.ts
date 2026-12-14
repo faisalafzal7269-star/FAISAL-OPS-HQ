@@ -62,44 +62,88 @@ export async function testPayPal(secret: PayPalSecret): Promise<{ ok: boolean; m
   }
 }
 
+function googleAdsVersion(): string {
+  return process.env.GOOGLE_ADS_API_VERSION?.trim() || "v26";
+}
+
+function googleAdsHeaders(accessToken: string, developerToken: string, loginCustomerId: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    "Content-Type": "application/json",
+  };
+  const token = developerToken.trim();
+  if (token) headers["developer-token"] = token;
+  const login = loginCustomerId.replace(/\D/g, "");
+  if (login) headers["login-customer-id"] = login;
+  return headers;
+}
+
+function googleAdsError(status: number, json: unknown, fallback: string): string {
+  const error =
+    json && typeof json === "object" && "error" in json ? (json as { error?: { status?: string; message?: string } }).error : undefined;
+  const code = error?.status || "";
+  const detail = error?.message || fallback;
+  const access =
+    code === "PERMISSION_DENIED" || /PERMISSION_DENIED|access level|DEVELOPER_TOKEN/i.test(detail)
+      ? " The Cloud project that owns this OAuth client does not have a high enough Google Ads API access level."
+      : "";
+  return `Google Ads ${code || status}.${access} ${detail}`.replace(/\s+/g, " ").trim();
+}
+
 export async function testStoreGoogleAds(input: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
-  developerToken: string;
+  developerToken?: string;
   loginCustomerId?: string;
+  customerId?: string;
 }): Promise<{ ok: boolean; message: string }> {
-  if (!input.developerToken.trim()) return { ok: false, message: "Needs developer token" };
   if (!input.refreshToken.trim()) return { ok: false, message: "Connect with Google before testing Google Ads." };
+  const customerId = (input.customerId || "").replace(/\D/g, "");
+  if (customerId.length !== 10) return { ok: false, message: "Save a 10-digit customer ID before testing Google Ads." };
   const token = await googleAccessToken({
     clientId: input.clientId,
     clientSecret: input.clientSecret,
     refreshToken: input.refreshToken,
   });
   if (!token.ok) return token;
-  const version = process.env.GOOGLE_ADS_API_VERSION?.trim() || "v18";
-  const loginCustomerId = (input.loginCustomerId || "").replace(/\D/g, "");
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token.accessToken}`,
-    "developer-token": input.developerToken,
-  };
-  if (loginCustomerId) headers["login-customer-id"] = loginCustomerId;
+  const version = googleAdsVersion();
+  const headers = googleAdsHeaders(token.accessToken, input.developerToken || "", input.loginCustomerId || "");
+  const secrets = [token.accessToken, input.developerToken, input.clientSecret, input.refreshToken];
   try {
-    const result = await requestJson(
+    const listed = await requestJson(
       `https://googleads.googleapis.com/${version}/customers:listAccessibleCustomers`,
       { headers },
-      [token.accessToken, input.developerToken, input.clientSecret, input.refreshToken],
+      secrets,
     );
-    if (!result.ok) {
-      return { ok: false, message: `Google Ads returned ${result.status}. Check the developer token and GOOGLE_ADS_API_VERSION.` };
-    }
+    if (!listed.ok) return { ok: false, message: googleAdsError(listed.status, listed.json, listed.errorText) };
     const names =
-      result.json && typeof result.json === "object" && "resourceNames" in result.json
-        ? ((result.json as { resourceNames?: string[] }).resourceNames ?? [])
+      listed.json && typeof listed.json === "object" && "resourceNames" in listed.json
+        ? ((listed.json as { resourceNames?: string[] }).resourceNames ?? [])
         : [];
+    const query = await requestJson(
+      `https://googleads.googleapis.com/${version}/customers/${customerId}/googleAds:search`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          query:
+            "SELECT customer.descriptive_name, metrics.cost_micros FROM customer WHERE segments.date DURING YESTERDAY",
+        }),
+      },
+      secrets,
+    );
+    if (!query.ok) return { ok: false, message: googleAdsError(query.status, query.json, query.errorText) };
+    const row =
+      query.json && typeof query.json === "object" && "results" in query.json
+        ? ((query.json as { results?: Array<{ customer?: { descriptiveName?: string }; metrics?: { costMicros?: string } }> }).results ?? [])[0]
+        : undefined;
+    const account = row?.customer?.descriptiveName || `customer ${customerId}`;
+    const micros = Number(row?.metrics?.costMicros ?? "0");
+    const spend = Number.isFinite(micros) ? (micros / 1_000_000).toFixed(2) : "0.00";
     return {
       ok: true,
-      message: `Google Ads returned ${names.length} accessible customer${names.length === 1 ? "" : "s"}.`,
+      message: `Google Ads account ${account}. ${names.length} accessible customer${names.length === 1 ? "" : "s"}. Yesterday's cost ${spend}.`,
     };
   } catch {
     return { ok: false, message: "Could not reach the Google Ads API." };
@@ -109,23 +153,15 @@ export async function testStoreGoogleAds(input: {
 export async function testMcc(secret: MccSecret): Promise<{ ok: boolean; message: string }> {
   const token = await googleAccessToken(secret);
   if (!token.ok) return token;
-  const version = process.env.GOOGLE_ADS_API_VERSION?.trim() || "v18";
+  const version = googleAdsVersion();
   try {
     const result = await requestJson(
       `https://googleads.googleapis.com/${version}/customers:listAccessibleCustomers`,
-      {
-        headers: {
-          Authorization: `Bearer ${token.accessToken}`,
-          "developer-token": secret.developerToken,
-        },
-      },
+      { headers: googleAdsHeaders(token.accessToken, secret.developerToken || "", "") },
       [token.accessToken, secret.developerToken, secret.clientSecret, secret.refreshToken],
     );
     if (!result.ok) {
-      return {
-        ok: false,
-        message: `Google OAuth succeeded, but the Ads API returned ${result.status}. Check the developer token and GOOGLE_ADS_API_VERSION. ${result.errorText}`,
-      };
+      return { ok: false, message: googleAdsError(result.status, result.json, result.errorText) };
     }
     const names =
       result.json && typeof result.json === "object" && "resourceNames" in result.json
