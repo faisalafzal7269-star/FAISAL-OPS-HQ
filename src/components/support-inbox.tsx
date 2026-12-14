@@ -22,6 +22,7 @@ const FILTERS = [
   { id: "return_request", label: "Return Request" },
   { id: "waiting", label: "Waiting" },
   { id: "resolved", label: "Resolved" },
+  { id: "other", label: "Other" },
 ] as const;
 
 const CHIPS = [
@@ -39,6 +40,7 @@ const STATUS_LABEL: Record<TicketStatus, string> = {
   return_request: "Return request",
   waiting: "Waiting",
   resolved: "Resolved",
+  other: "Other",
 };
 
 type FilterId = (typeof FILTERS)[number]["id"];
@@ -53,7 +55,7 @@ function matches(ticket: TicketDTO, filter: FilterId, query: string) {
 }
 
 function sortTickets(tickets: TicketDTO[]) {
-  const rank: Record<TicketStatus, number> = { urgent: 0, needs_reply: 1, return_request: 2, waiting: 3, resolved: 4 };
+  const rank: Record<TicketStatus, number> = { urgent: 0, needs_reply: 1, return_request: 2, waiting: 3, resolved: 4, other: 5 };
   const risk = { High: 0, Medium: 1, Low: 2 };
   return [...tickets].sort((a, b) => {
     const byStatus = rank[a.status] - rank[b.status];
@@ -353,7 +355,8 @@ export function SupportInbox({
                     <span className="shrink-0 text-[11px] text-slate-500">{relativeTime(ticket.lastMessageAt)}</span>
                   </div>
                   <p className="mt-0.5 truncate text-xs text-slate-500">
-                    {ticket.orderNumber} · {ticket.subject}
+                    {ticket.orderNumber && ticket.orderNumber !== "—" ? `${ticket.orderNumber} · ` : ""}
+                    {ticket.subject}
                   </p>
                   {ticket.snippet && <p className="mt-0.5 truncate text-xs text-slate-400">{ticket.snippet}</p>}
                   {!!ticket.labels?.length && (

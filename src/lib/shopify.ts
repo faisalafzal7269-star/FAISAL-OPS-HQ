@@ -180,6 +180,7 @@ type ShopifyOrder = {
   financial_status?: string;
   fulfillment_status?: string | null;
   payment_gateway_names?: string[];
+  customer?: { first_name?: string | null; last_name?: string | null; email?: string | null };
   line_items?: Array<{ title?: string; variant_title?: string; quantity?: number; price?: string }>;
   fulfillments?: Array<{
     tracking_company?: string | null;
@@ -338,31 +339,40 @@ export async function testShopify(storeId: string, secret: ShopifySecret): Promi
   }
 }
 
+function ordersFrom(json: unknown): ShopifyOrder[] {
+  if (!json || typeof json !== "object" || !("orders" in json)) return [];
+  return (json as { orders?: ShopifyOrder[] }).orders ?? [];
+}
+
+function customerNameFrom(order: ShopifyOrder): string {
+  const customer = order.customer;
+  const name = [customer?.first_name, customer?.last_name].filter(Boolean).join(" ").trim();
+  return name;
+}
+
 export async function lookupShopifyOrder(
   storeId: string,
   secret: ShopifySecret,
   query: { orderNumber?: string; email?: string },
-): Promise<{ ok: true; order: OrderSnapshot } | { ok: false; message: string }> {
-  const number = query.orderNumber?.replace(/^#/, "").trim();
+): Promise<{ ok: true; order: OrderSnapshot; customerName: string } | { ok: false; message: string }> {
+  const rawNumber = query.orderNumber?.replace(/^#/, "").trim() ?? "";
+  const number = rawNumber && rawNumber !== "—" && rawNumber !== "-" && /\d/.test(rawNumber) ? rawNumber : "";
+  const email = query.email?.trim() ?? "";
   try {
-    let result = number
-      ? await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&name=${encodeURIComponent(number)}`)
-      : await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email || "")}`);
-    if (!result.ok && query.email) {
-      result = await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email)}`);
+    let match: ShopifyOrder | undefined;
+    if (number) {
+      const byName = await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&name=${encodeURIComponent(number)}`);
+      if (!byName.ok) return { ok: false, message: `Shopify returned ${byName.status}. ${byName.errorText}` };
+      const orders = ordersFrom(byName.json);
+      match = orders.find((order) => (order.name || "").replace(/^#/, "").toLowerCase() === number.toLowerCase());
     }
-    if (!result.ok) {
-      return { ok: false, message: `Shopify returned ${result.status}. ${result.errorText}` };
+    if (!match && email) {
+      const byEmail = await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&email=${encodeURIComponent(email)}`);
+      if (!byEmail.ok) return { ok: false, message: `Shopify returned ${byEmail.status}. ${byEmail.errorText}` };
+      match = ordersFrom(byEmail.json)[0];
     }
-    const orders =
-      result.json && typeof result.json === "object" && "orders" in result.json
-        ? ((result.json as { orders?: ShopifyOrder[] }).orders ?? [])
-        : [];
-    const match =
-      orders.find((order) => (order.name || "").replace(/^#/, "") === number) ||
-      orders[0];
     if (!match) return { ok: false, message: "Shopify did not return a matching order." };
-    return { ok: true, order: toOrderSnapshot(match, number || "Order", storeId) };
+    return { ok: true, order: toOrderSnapshot(match, number || match.name || "Order", storeId), customerName: customerNameFrom(match) };
   } catch {
     return { ok: false, message: "Could not reach Shopify." };
   }

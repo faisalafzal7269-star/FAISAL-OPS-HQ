@@ -87,9 +87,11 @@ export function extractOrderNumber(text: string, brandKey?: string): string {
   };
   const preferred = brandKey ? patterns[brandKey] : undefined;
   const match = preferred ? source.match(preferred) : null;
-  if (match) return match[1].toUpperCase().replace(/\s+/, "");
-  const any = source.match(/#?\b((?:CR|DR|B19)\d{3,8})\b/i);
-  return any ? any[1].toUpperCase() : "";
+  if (match) return match[1].toUpperCase().replace(/[\s-]+/, "");
+  const any = source.match(/#?\b((?:CR|DR|B19|BL|BLANK)[- ]?\d{3,8})\b/i);
+  if (any) return any[1].toUpperCase().replace(/[\s-]+/, "");
+  const shopifyName = source.match(/(?:order\s*(?:number|no\.?|#)?|confirmation)\s*#?\s*(\d{3,8})\b/i) || source.match(/#\s*(\d{3,8})\b/);
+  return shopifyName ? shopifyName[1] : "";
 }
 
 function wrapBase64(value: string): string {
@@ -378,6 +380,7 @@ export type GmailThreadImport = {
   snippet?: string;
   unread?: boolean;
   labels?: string[];
+  status?: "urgent" | "needs_reply" | "return_request" | "waiting" | "resolved" | "other";
 };
 
 export async function syncGmailInbox(

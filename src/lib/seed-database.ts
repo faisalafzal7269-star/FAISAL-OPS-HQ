@@ -13,6 +13,7 @@ const APP_COLUMNS = [
   `ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "labels" JSONB NOT NULL DEFAULT '[]'`,
   `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "rfcMessageId" TEXT`,
   `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachments" JSONB NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "gmailSyncLockedAt" TIMESTAMP(3)`,
 ];
 
 let columnsReady = false;
@@ -110,6 +111,22 @@ async function fillBlank19GmailAlias(prisma: PrismaClient) {
   }
 }
 
+const CHILD_ADS_IDS: Record<string, string> = {
+  store_curvay: "851-674-0894",
+  store_drenn: "743-830-8445",
+  store_blank19: "948-725-8370",
+};
+
+/** Fill the published Google Ads child ids when a store has none. Does not touch secrets. */
+async function fillAdsCustomerIds(prisma: PrismaClient) {
+  for (const [id, adsCustomerId] of Object.entries(CHILD_ADS_IDS)) {
+    await prisma.store.updateMany({
+      where: { id, OR: [{ adsCustomerId: null }, { adsCustomerId: "" }] },
+      data: { adsCustomerId },
+    });
+  }
+}
+
 /** Set the known myshopify domain only when the row has none. Does not touch tickets. */
 async function fillMissingShopDomains(prisma: PrismaClient) {
   for (const store of defaultStores()) {
@@ -142,6 +159,7 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   if (!isDemoMode()) {
     await ensureStoreRows(db);
     await fillMissingShopDomains(db);
+    await fillAdsCustomerIds(db);
     await fillBlank19GmailAlias(db);
     return;
   }
@@ -158,5 +176,6 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   const blank19 = await db.store.findUnique({ where: { id: "store_blank19" } });
   if (!curvay || !blank19) await seedDatabase(db);
   await fillMissingShopDomains(db);
+  await fillAdsCustomerIds(db);
   await fillBlank19GmailAlias(db);
 }

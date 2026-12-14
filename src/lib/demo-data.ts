@@ -13,7 +13,7 @@ export function defaultStores(): StoreDTO[] {
       website: "curvay.com",
       currency: "GBP",
       shopDomain: "thecurvay.myshopify.com",
-      adsCustomerId: null,
+      adsCustomerId: "851-674-0894",
     },
     {
       id: "store_drenn",
@@ -24,7 +24,7 @@ export function defaultStores(): StoreDTO[] {
       website: "thedrenn.co.uk",
       currency: "GBP",
       shopDomain: "thedrenn-cnftwdyz.myshopify.com",
-      adsCustomerId: null,
+      adsCustomerId: "743-830-8445",
     },
     {
       id: "store_blank19",
@@ -35,7 +35,7 @@ export function defaultStores(): StoreDTO[] {
       website: "blank19.com",
       currency: "USD",
       shopDomain: "blank19-t3p1nd4r.myshopify.com",
-      adsCustomerId: null,
+      adsCustomerId: "948-725-8370",
     },
   ];
 }
