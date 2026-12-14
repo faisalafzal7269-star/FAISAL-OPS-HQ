@@ -1,8 +1,7 @@
-import { syncGmailInbox } from "@/lib/gmail";
+import { resolveStoredGmail, syncGmailInbox } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { getStore, listTickets, readProviderSecret, upsertGmailThread } from "@/lib/repository";
-import type { GmailSecret } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,23 +19,18 @@ export async function POST(request: Request) {
     const store = await getStore(storeId);
     if (!store) return jsonError("Store not found.", 404);
     const secret = await readProviderSecret(storeId, "gmail");
-    if (!secret?.refreshToken || !secret.clientId || !secret.clientSecret) {
+    const gmail = resolveStoredGmail(secret);
+    if (!gmail) {
       const tickets = await listTickets(storeId);
       return jsonOk({
         mode: "demo",
         imported: 0,
         updated: 0,
-        message: "Gmail is not connected for this store. The preview inbox is unchanged. Add a refresh token under Connections & MCC.",
+        message: "Gmail is not connected for this store. The preview inbox is unchanged. Use Connect with Google under Connections.",
         tickets,
       });
     }
-    const gmail: GmailSecret = {
-      clientId: secret.clientId,
-      clientSecret: secret.clientSecret,
-      refreshToken: secret.refreshToken,
-      senderAlias: secret.senderAlias || store.senderAlias,
-    };
-    const synced = await syncGmailInbox(gmail, store);
+    const synced = await syncGmailInbox({ ...gmail, senderAlias: gmail.senderAlias || store.senderAlias }, store);
     if (!synced.ok) return jsonError(synced.message, 502);
     let imported = 0;
     let updated = 0;

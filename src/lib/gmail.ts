@@ -107,6 +107,29 @@ export function buildRawMessage(input: { from: string; to: string; subject: stri
     .replace(/=+$/g, "");
 }
 
+export function defaultGmailAlias(store: { id: string; brandKey: string; senderAlias: string } | null): string {
+  if (!store) return "";
+  if (store.id === "store_blank19" || store.brandKey === "blank19") return "";
+  if (store.id === "store_curvay" || store.brandKey === "curvay") return "hello@curvay.co.uk";
+  if (store.id === "store_drenn" || store.brandKey === "drenn") return "hello@thedrenn.co.uk";
+  return store.senderAlias;
+}
+
+/** Resolve a stored Gmail row. App-client connections read the HQ OAuth client from the environment. */
+export function resolveStoredGmail(record: Record<string, string> | null | undefined): GmailSecret | null {
+  if (!record?.refreshToken?.trim()) return null;
+  const useApp = record.useAppClient === "true";
+  const clientId = (useApp ? process.env.GOOGLE_CLIENT_ID : record.clientId)?.trim() ?? "";
+  const clientSecret = (useApp ? process.env.GOOGLE_CLIENT_SECRET : record.clientSecret)?.trim() ?? "";
+  if (!clientId || !clientSecret) return null;
+  return {
+    clientId,
+    clientSecret,
+    refreshToken: record.refreshToken.trim(),
+    senderAlias: record.senderAlias?.trim() ?? "",
+  };
+}
+
 export async function testGmail(secret: GmailSecret): Promise<{ ok: boolean; message: string }> {
   const token = await googleAccessToken(secret);
   if (!token.ok) return token;

@@ -2,11 +2,13 @@ import { aiVendor } from "@/lib/demo";
 import { ConfigError } from "@/lib/crypto";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
+import { resolveStoredGmail } from "@/lib/gmail";
 import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection } from "@/lib/providers";
 import {
   getMcc,
   getStore,
   listConnections,
+  listStores,
   markMccTest,
   markProviderTest,
   readMccSecret,
@@ -85,7 +87,8 @@ export async function POST(request: Request) {
     const storeId = String(body.storeId ?? "");
     const store = await getStore(storeId);
     if (!store) return jsonError("Store not found.", 404);
-    return jsonOk(await handleStoreProvider(action, storeId, provider as Provider, credentials));
+    const applyToAllStores = body.applyToAllStores !== false;
+    return jsonOk(await handleStoreProvider(action, storeId, provider as Provider, credentials, applyToAllStores));
   } catch (error) {
     return fail(error);
   }
@@ -96,6 +99,7 @@ async function handleStoreProvider(
   storeId: string,
   provider: Provider,
   credentials: Record<string, unknown>,
+  applyToAllStores: boolean,
 ) {
   const previous = (await readProviderSecret(storeId, provider)) ?? {};
   const next = { ...previous };
@@ -105,8 +109,9 @@ async function handleStoreProvider(
     next.clientSecret = keep(text(credentials.clientSecret, 500), previous.clientSecret);
     next.refreshToken = keep(text(credentials.refreshToken, 2000), previous.refreshToken);
     next.senderAlias = keep(text(credentials.senderAlias, 160), previous.senderAlias);
-    if (!next.clientId || !next.clientSecret || !next.refreshToken) {
-      throw new Error("Gmail needs a client ID, client secret, and refresh token.");
+    if (text(credentials.clientId, 300) || text(credentials.clientSecret, 500)) next.useAppClient = "false";
+    if (!resolveStoredGmail(next)) {
+      throw new Error("Connect with Google, or add a client ID, secret, and refresh token under Advanced.");
     }
     if (next.senderAlias && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.senderAlias)) {
       throw new Error("Sender alias must be an email address.");
@@ -135,6 +140,13 @@ async function handleStoreProvider(
   let storage: "postgres" | "memory" | "none" = "none";
   if (action === "save") {
     storage = await writeProviderSecret(storeId, provider, next);
+    if (provider === "cj" && applyToAllStores) {
+      const all = await listStores();
+      for (const other of all) {
+        if (other.id === storeId) continue;
+        await writeProviderSecret(other.id, "cj", next);
+      }
+    }
     if (provider === "gmail" && next.senderAlias) {
       await updateStore(storeId, { senderAlias: next.senderAlias });
     }
@@ -163,12 +175,9 @@ async function handleStoreProvider(
 
 async function runStoreTest(storeId: string, provider: Provider, secret: Record<string, string>) {
   if (provider === "gmail") {
-    return testGmailConnection({
-      clientId: secret.clientId,
-      clientSecret: secret.clientSecret,
-      refreshToken: secret.refreshToken,
-      senderAlias: secret.senderAlias || "",
-    });
+    const gmail = resolveStoredGmail(secret);
+    if (!gmail) return { ok: false, message: "Gmail is missing a refresh token or the app OAuth client." };
+    return testGmailConnection(gmail);
   }
   if (provider === "shopify") {
     return testShopifyConnection(storeId, {
