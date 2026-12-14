@@ -2,7 +2,7 @@ import { aiVendor } from "@/lib/demo";
 import { ConfigError } from "@/lib/crypto";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
-import { resolveStoredGmail, saveSendAsStatus } from "@/lib/gmail";
+import { aliasOwnedByAnotherStore, resolveStoredGmail, saveSendAsStatus, senderAliasForStore } from "@/lib/gmail";
 import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection, testStoreGoogleAds } from "@/lib/providers";
 import {
   getMcc,
@@ -18,7 +18,7 @@ import {
   writeProviderSecret,
 } from "@/lib/repository";
 import { normalizeShopDomain, shopifyCredentialsReady } from "@/lib/shopify";
-import type { MccSecret, PayPalEnvironment, Provider } from "@/lib/types";
+import type { MccSecret, PayPalEnvironment, Provider, StoreDTO } from "@/lib/types";
 import { PROVIDERS } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -95,27 +95,50 @@ export async function POST(request: Request) {
     const store = await getStore(storeId);
     if (!store) return jsonError("Store not found.", 404);
     const applyToAllStores = body.applyToAllStores !== false;
-    return jsonOk(await handleStoreProvider(action, storeId, provider as Provider, credentials, applyToAllStores));
+    return jsonOk(await handleStoreProvider(action, store, provider as Provider, credentials, applyToAllStores));
   } catch (error) {
     return fail(error);
   }
 }
 
+/** Test reads the secret already stored for this store. Client fields are ignored. */
+function applyStoredTestSecret(
+  provider: Provider,
+  store: StoreDTO,
+  previous: Record<string, string>,
+  next: Record<string, string>,
+) {
+  if (provider === "gmail") {
+    next.senderAlias = senderAliasForStore(store, previous.senderAlias);
+    return;
+  }
+  if (provider === "shopify" && !next.domain?.trim() && store.shopDomain) {
+    next.domain = store.shopDomain;
+  }
+}
+
 async function handleStoreProvider(
   action: "save" | "test",
-  storeId: string,
+  store: StoreDTO,
   provider: Provider,
   credentials: Record<string, unknown>,
   applyToAllStores: boolean,
 ) {
+  const storeId = store.id;
   const previous = (await readProviderSecret(storeId, provider)) ?? {};
   const next = { ...previous };
 
-  if (provider === "gmail") {
+  if (action === "test") {
+    applyStoredTestSecret(provider, store, previous, next);
+  } else if (provider === "gmail") {
+    const incomingAlias = text(credentials.senderAlias, 160);
+    if (incomingAlias && aliasOwnedByAnotherStore(incomingAlias, storeId, await listStores())) {
+      throw new Error("That sender alias belongs to another store. Nothing was saved.");
+    }
     next.clientId = keep(text(credentials.clientId, 300), previous.clientId);
     next.clientSecret = keep(text(credentials.clientSecret, 500), previous.clientSecret);
     next.refreshToken = keep(text(credentials.refreshToken, 2000), previous.refreshToken);
-    next.senderAlias = keep(text(credentials.senderAlias, 160), previous.senderAlias);
+    next.senderAlias = keep(incomingAlias, senderAliasForStore(store, previous.senderAlias));
     if (text(credentials.clientId, 300) || text(credentials.clientSecret, 500)) next.useAppClient = "false";
     if (!resolveStoredGmail(next)) {
       throw new Error("Connect with Google, or add a client ID, secret, and refresh token under Advanced.");

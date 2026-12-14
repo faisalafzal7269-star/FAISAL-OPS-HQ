@@ -6,6 +6,17 @@ import type { ConnectionPublic, MccPublic, Provider, StoreDTO } from "@/lib/type
 import { Button, Pill, api, cn } from "./ui";
 
 type FormState = Record<string, string>;
+type CardNotice = { ok: boolean; message: string };
+
+function formFromConnection(connection: ConnectionPublic, suggestedDomain: string | null): FormState {
+  return {
+    environment: connection.fields.environment ?? "sandbox",
+    senderAlias: connection.fields.senderAlias ?? "",
+    domain: connection.fields.domain || (connection.provider === "shopify" ? suggestedDomain ?? "" : ""),
+    customerId: connection.fields.customerId ?? "",
+    loginCustomerId: connection.fields.loginCustomerId ?? "",
+  };
+}
 
 const BLURBS: Record<Provider, string> = {
   gmail:
@@ -22,6 +33,7 @@ export function ConnectionsWorkspace({
   store,
   stores,
   connections,
+  ready,
   mcc,
   onReload,
   onStores,
@@ -31,6 +43,7 @@ export function ConnectionsWorkspace({
   store: StoreDTO;
   stores: StoreDTO[];
   connections: ConnectionPublic[];
+  ready: boolean;
   mcc: MccPublic;
   onReload: () => Promise<void>;
   onStores: (stores: StoreDTO[]) => void;
@@ -38,27 +51,34 @@ export function ConnectionsWorkspace({
   onSync: () => Promise<void>;
 }) {
   return (
-    <div className="h-full overflow-y-auto px-6 py-6">
+    <div className="h-full overflow-y-auto px-6 py-6" data-store-id={store.id}>
       <div className="mx-auto max-w-5xl">
         <h2 className="text-lg font-semibold text-slate-950">Connections</h2>
         <p className="mt-1 max-w-2xl text-sm text-slate-500">
           Credentials for {store.name} are encrypted with AES-256-GCM before they touch Postgres. The browser only ever sees masked values.
         </p>
-        <div className="mt-5 grid gap-4 lg:grid-cols-2">
-          {connections
-            .filter((connection) => connection.provider !== "paypal" || store.brandKey === "curvay")
-            .map((connection) => (
-            <ConnectionCard
-              key={connection.provider}
-              store={store}
-              suggestedDomain={store.shopDomain}
-              connection={connection}
-              onReload={onReload}
-              onNotify={onNotify}
-              onSync={onSync}
-            />
-          ))}
-        </div>
+        {ready ? (
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            {connections
+              .filter((connection) => connection.provider !== "paypal" || store.brandKey === "curvay")
+              .map((connection) => (
+              <ConnectionCard
+                key={`${store.id}:${connection.provider}`}
+                store={store}
+                suggestedDomain={store.shopDomain}
+                connection={connection}
+                onReload={onReload}
+                onNotify={onNotify}
+                onSync={onSync}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="mt-8 flex items-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading {store.name} connections
+          </div>
+        )}
         <MccCard stores={stores} mcc={mcc} onReload={onReload} onStores={onStores} onNotify={onNotify} />
       </div>
     </div>
@@ -81,20 +101,13 @@ function ConnectionCard({
   onSync: () => Promise<void>;
 }) {
   const storeId = store.id;
-  const [form, setForm] = useState<FormState>({});
+  const [form, setForm] = useState<FormState>(() => formFromConnection(connection, suggestedDomain));
   const [busy, setBusy] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [notice, setNotice] = useState<CardNotice | null>(() =>
+    connection.lastError ? { ok: false, message: connection.lastError } : null,
+  );
   const [advanced, setAdvanced] = useState(false);
   const [shareCj, setShareCj] = useState(true);
-
-  useEffect(() => {
-    setForm({
-      environment: connection.fields.environment ?? "sandbox",
-      senderAlias: connection.fields.senderAlias ?? "",
-      domain: connection.fields.domain || (connection.provider === "shopify" ? suggestedDomain ?? "" : ""),
-    });
-    setResult(connection.lastError);
-  }, [connection, storeId, suggestedDomain]);
 
   function set(key: string, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -104,10 +117,12 @@ function ConnectionCard({
     setBusy(action);
     try {
       const credentials: Record<string, string> = {};
-      for (const [key, value] of Object.entries(form)) {
-        if (value.trim()) credentials[key] = value.trim();
+      if (action === "save") {
+        for (const [key, value] of Object.entries(form)) {
+          if (value.trim()) credentials[key] = value.trim();
+        }
       }
-      const response = await api<{ message?: string; test?: { message: string } | null }>("/api/connections", {
+      const response = await api<{ message?: string; test?: { ok: boolean; message: string } | null }>("/api/connections", {
         method: "POST",
         body: JSON.stringify({
           storeId,
@@ -117,17 +132,21 @@ function ConnectionCard({
           applyToAllStores: connection.provider === "cj" ? shareCj : undefined,
         }),
       });
-      setResult(response.test?.message || response.message || "Done.");
-      onNotify(response.test?.message || response.message || "Saved.", action === "test" && response.test && !response.message ? "ok" : "ok");
+      const message = response.test?.message || response.message || (action === "save" ? "Saved." : "Done.");
+      const ok = response.test ? response.test.ok : true;
+      setNotice({ ok, message });
+      onNotify(message, ok ? "ok" : "warn");
       await onReload();
       setForm((current) => ({
         environment: current.environment,
         senderAlias: current.senderAlias,
         domain: current.domain,
+        customerId: current.customerId,
+        loginCustomerId: current.loginCustomerId,
       }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed.";
-      setResult(message);
+      setNotice({ ok: false, message });
       onNotify(message, "warn");
     } finally {
       setBusy(null);
@@ -166,11 +185,12 @@ function ConnectionCard({
             >
               Connect with Google
             </a>
-            <Field
+              <Field
               label="Sender alias"
               value={form.senderAlias ?? ""}
               onChange={(value) => set("senderAlias", value)}
               placeholder={store.brandKey === "blank19" ? "hello@blank19.com" : "hello@brand.com"}
+              inputProps={{ "data-sender-alias": store.id }}
             />
             <button type="button" className="text-xs font-medium text-slate-500 underline" onClick={() => setAdvanced((open) => !open)}>
               {advanced ? "Hide advanced" : "Advanced"}
@@ -247,7 +267,17 @@ function ConnectionCard({
       {connection.storage === "memory" && (
         <p className="mt-2 text-xs text-amber-800">Held in this server process only. Add Postgres to encrypt it at rest.</p>
       )}
-      {result && <p className="mt-2 text-xs leading-5 text-slate-600">{result}</p>}
+      {notice && (
+        <p
+          className={cn(
+            "mt-3 rounded-lg px-3 py-2 text-sm leading-5",
+            notice.ok ? "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200" : "bg-rose-50 text-rose-950 ring-1 ring-rose-200",
+          )}
+          data-test-result={store.id}
+        >
+          {notice.message}
+        </p>
+      )}
       {connection.provider === "paypal" && store.brandKey !== "curvay" ? (
         <div className="mt-3">
           <Pill>Not used</Pill>
@@ -260,6 +290,7 @@ function ConnectionCard({
           </Button>
           {connection.provider === "gmail" ? (
             <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
+              {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               Test connection
             </Button>
           ) : null}
@@ -310,12 +341,13 @@ function MccCard({
   const [form, setForm] = useState<FormState>({});
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(mcc.lastError);
+  const [notice, setNotice] = useState<CardNotice | null>(() =>
+    mcc.lastError ? { ok: false, message: mcc.lastError } : null,
+  );
 
   useEffect(() => {
     setForm({ managerAccountId: mcc.managerAccountId ?? "" });
     setMapping(Object.fromEntries(stores.map((store) => [store.id, store.adsCustomerId ?? ""])));
-    setResult(mcc.lastError);
   }, [mcc, stores]);
 
   async function submit(action: "save" | "test") {
@@ -325,7 +357,7 @@ function MccCard({
       for (const [key, value] of Object.entries(form)) {
         if (value.trim()) credentials[key] = value.trim();
       }
-      const response = await api<{ message?: string; mcc: MccPublic }>("/api/connections", {
+      const response = await api<{ message?: string; test?: { ok: boolean; message: string } | null; mcc: MccPublic }>("/api/connections", {
         method: "POST",
         body: JSON.stringify({
           provider: "google_ads_mcc",
@@ -336,12 +368,14 @@ function MccCard({
       });
       const storesResponse = await api<{ stores: StoreDTO[] }>("/api/stores");
       onStores(storesResponse.stores);
-      setResult(response.message ?? "Saved.");
-      onNotify(response.message ?? "Saved.");
+      const message = response.test?.message || response.message || "Saved.";
+      const ok = response.test ? response.test.ok : true;
+      setNotice({ ok, message });
+      onNotify(message, ok ? "ok" : "warn");
       await onReload();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed.";
-      setResult(message);
+      setNotice({ ok: false, message });
       onNotify(message, "warn");
     } finally {
       setBusy(null);
@@ -392,7 +426,16 @@ function MccCard({
         </table>
       </div>
       {mcc.storage === "memory" && <p className="mt-2 text-xs text-amber-800">MCC secrets are in this server process only.</p>}
-      {result && <p className="mt-2 text-xs leading-5 text-slate-600">{result}</p>}
+      {notice && (
+        <p
+          className={cn(
+            "mt-3 rounded-lg px-3 py-2 text-sm leading-5",
+            notice.ok ? "bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200" : "bg-rose-50 text-rose-950 ring-1 ring-rose-200",
+          )}
+        >
+          {notice.message}
+        </p>
+      )}
       <div className="mt-3 flex gap-2">
         <Button variant="secondary" type="button" disabled={busy !== null} onClick={() => void submit("save")}>
           {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -417,11 +460,13 @@ function Field({
   value,
   onChange,
   placeholder,
+  inputProps,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  inputProps?: Record<string, string>;
 }) {
   return (
     <label className="block text-xs font-medium text-slate-600">
@@ -430,6 +475,7 @@ function Field({
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
+        {...inputProps}
         className="mt-1 w-full rounded-lg bg-slate-50 px-2.5 py-2 text-sm font-normal text-slate-900 ring-1 ring-inset ring-slate-200 outline-none focus:ring-indigo-400"
       />
     </label>

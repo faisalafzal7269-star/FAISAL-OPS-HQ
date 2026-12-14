@@ -82,6 +82,7 @@ export function OpsApp({
   const [tickets, setTickets] = useState<TicketDTO[]>([]);
   const [activeId, setActiveId] = useState("");
   const [connections, setConnections] = useState<ConnectionPublic[]>([]);
+  const [connectionsFor, setConnectionsFor] = useState("");
   const [mcc, setMcc] = useState<MccPublic | null>(null);
   const [aiLive, setAiLive] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -93,8 +94,11 @@ export function OpsApp({
   const [toasts, setToasts] = useState<Toast[]>([]);
   const hydrated = useRef(false);
   const switcherRef = useRef<HTMLDivElement>(null);
+  const activeIdRef = useRef("");
+  const connectionLoad = useRef(0);
 
   const active = stores.find((store) => store.id === activeId) ?? stores[0];
+  activeIdRef.current = active?.id ?? "";
 
   function notify(message: string, tone: "ok" | "warn" = "ok") {
     const id = Date.now();
@@ -103,10 +107,13 @@ export function OpsApp({
   }
 
   async function loadConnections(storeId: string) {
+    const requestId = ++connectionLoad.current;
     const result = await api<{ connections: ConnectionPublic[]; mcc: MccPublic; ai: { configured: boolean } }>(
       `/api/connections?storeId=${encodeURIComponent(storeId)}`,
     );
+    if (requestId !== connectionLoad.current || activeIdRef.current !== storeId) return;
     setConnections(result.connections);
+    setConnectionsFor(storeId);
     setMcc(result.mcc);
     setAiLive(result.ai.configured);
   }
@@ -123,12 +130,17 @@ export function OpsApp({
         const cache = readCache();
         const nextStores = mergeStores(storeResult.stores, cache.stores ?? []);
         const nextTickets = mergeTickets(ticketResult.tickets, cache.tickets ?? []);
+        const params = new URLSearchParams(window.location.search);
+        const gmailStore = params.get("gmail") === "ok" || params.get("gmail") === "error" ? params.get("storeId") ?? "" : "";
         const nextActive =
-          cache.activeId && nextStores.some((store) => store.id === cache.activeId)
-            ? cache.activeId
-            : nextStores[0]?.id ?? "";
+          gmailStore && nextStores.some((store) => store.id === gmailStore)
+            ? gmailStore
+            : cache.activeId && nextStores.some((store) => store.id === cache.activeId)
+              ? cache.activeId
+              : nextStores[0]?.id ?? "";
         setStores(nextStores);
         setTickets(nextTickets);
+        activeIdRef.current = nextActive;
         setActiveId(nextActive);
         if (nextActive) await loadConnections(nextActive);
         hydrated.current = true;
@@ -155,8 +167,13 @@ export function OpsApp({
     const gmail = params.get("gmail");
     if (gmail !== "ok" && gmail !== "error") return;
     const storeId = params.get("storeId");
-    if (storeId) {
+    if (storeId && storeId !== activeIdRef.current) {
+      activeIdRef.current = storeId;
       setActiveId(storeId);
+      setConnections([]);
+      setConnectionsFor("");
+      void loadConnections(storeId);
+    } else if (storeId) {
       void loadConnections(storeId);
     }
     setWorkspace("connections");
@@ -174,8 +191,12 @@ export function OpsApp({
   }, []);
 
   async function chooseStore(id: string) {
-    setActiveId(id);
     setSwitcherOpen(false);
+    if (id === activeIdRef.current && connectionsFor === id) return;
+    activeIdRef.current = id;
+    setActiveId(id);
+    setConnections([]);
+    setConnectionsFor("");
     try {
       await loadConnections(id);
     } catch (loadError) {
@@ -215,8 +236,9 @@ export function OpsApp({
     }
   }
 
-  const gmail = connections.find((item) => item.provider === "gmail");
-  const shopify = connections.find((item) => item.provider === "shopify");
+  const connectionsReady = Boolean(active && connectionsFor === active.id);
+  const gmail = connectionsReady ? connections.find((item) => item.provider === "gmail") : undefined;
+  const shopify = connectionsReady ? connections.find((item) => item.provider === "shopify") : undefined;
 
   return (
     <div className="flex h-screen flex-col bg-slate-50">
@@ -309,9 +331,11 @@ export function OpsApp({
               )}
             </div>
             <div className="ml-auto flex items-center gap-2">
-              <Pill tone={gmail?.status === "CONNECTED" ? "emerald" : "slate"}>Gmail {gmail?.status === "CONNECTED" ? "connected" : "not connected"}</Pill>
+              <Pill tone={gmail?.status === "CONNECTED" ? "emerald" : "slate"}>
+                {connectionsReady ? `Gmail ${gmail?.status === "CONNECTED" ? "connected" : "not connected"}` : "Gmail …"}
+              </Pill>
               <Pill tone={shopify?.status === "CONNECTED" ? "emerald" : "slate"}>
-                Shopify {shopify?.status === "CONNECTED" ? "connected" : "not connected"}
+                {connectionsReady ? `Shopify ${shopify?.status === "CONNECTED" ? "connected" : "not connected"}` : "Shopify …"}
               </Pill>
               <Pill tone={aiLive ? "emerald" : "amber"}>{aiLive ? "AI live" : "AI demo"}</Pill>
               <Button variant="secondary" type="button" onClick={() => void syncInbox()} disabled={syncing || !active}>
@@ -356,12 +380,13 @@ export function OpsApp({
             ) : !active || !mcc ? (
               <div className="p-8 text-sm text-slate-500">No store is available yet.</div>
             ) : workspace === "support" ? (
-              <SupportInbox store={active} tickets={tickets} onTicket={replaceTicket} onNotify={notify} />
+              <SupportInbox key={active.id} store={active} tickets={tickets} onTicket={replaceTicket} onNotify={notify} />
             ) : workspace === "connections" ? (
               <ConnectionsWorkspace
                 store={active}
                 stores={stores}
-                connections={connections}
+                connections={connectionsReady ? connections : []}
+                ready={connectionsReady}
                 mcc={mcc}
                 onReload={() => loadConnections(active.id)}
                 onStores={setStores}
@@ -392,7 +417,10 @@ export function OpsApp({
           onClose={() => setAddOpen(false)}
           onCreated={(store) => {
             setStores((current) => [...current, store]);
+            activeIdRef.current = store.id;
             setActiveId(store.id);
+            setConnections([]);
+            setConnectionsFor("");
             setAddOpen(false);
             void loadConnections(store.id);
             notify(`${store.name} added.`);
