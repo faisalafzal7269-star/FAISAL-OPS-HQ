@@ -237,10 +237,7 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
       return { ok: false, message: "Connect with Google before testing Google Ads." };
     }
     const mcc = await readMccSecret();
-    const loginCustomerId = loginCustomerIdForStore(await getStore(storeId).then((store) => store || { id: storeId, brandKey: "" }), secret.loginCustomerId, mcc?.managerAccountId);
-    if (loginCustomerId && secret.loginCustomerId !== loginCustomerId) {
-      await writeProviderSecret(storeId, "google_ads", { ...secret, loginCustomerId });
-    }
+    const loginCustomerId = loginCustomerIdForStore(await getStore(storeId).then((store) => store || { id: storeId, brandKey: "" }), "", mcc?.managerAccountId);
     const tested = await testStoreGoogleAds({
       clientId,
       clientSecret,
