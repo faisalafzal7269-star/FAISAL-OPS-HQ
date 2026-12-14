@@ -62,8 +62,28 @@ export async function testPayPal(secret: PayPalSecret): Promise<{ ok: boolean; m
   }
 }
 
+export const TECH_HIKERS_MCC = "115-308-4478";
+
 function googleAdsVersion(): string {
   return process.env.GOOGLE_ADS_API_VERSION?.trim() || "v26";
+}
+
+export function loginCustomerIdForStore(
+  store: { id: string; brandKey: string },
+  saved?: string | null,
+  mccSaved?: string | null,
+): string {
+  const explicit = (saved || "").replace(/\D/g, "");
+  if (explicit.length === 10) return `${explicit.slice(0, 3)}-${explicit.slice(3, 6)}-${explicit.slice(6)}`;
+  const managed =
+    store.id === "store_curvay" ||
+    store.brandKey === "curvay" ||
+    store.id === "store_blank19" ||
+    store.brandKey === "blank19";
+  if (!managed) return "";
+  const mcc = (mccSaved || "").replace(/\D/g, "");
+  const digits = mcc.length === 10 ? mcc : TECH_HIKERS_MCC.replace(/\D/g, "");
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
 function googleAdsHeaders(accessToken: string, developerToken: string, loginCustomerId: string): Record<string, string> {
@@ -97,7 +117,7 @@ export async function testStoreGoogleAds(input: {
   developerToken?: string;
   loginCustomerId?: string;
   customerId?: string;
-}): Promise<{ ok: boolean; message: string }> {
+}): Promise<{ ok: boolean; message: string; spend?: { date: string; amount: number } }> {
   if (!input.refreshToken.trim()) return { ok: false, message: "Connect with Google before testing Google Ads." };
   const customerId = (input.customerId || "").replace(/\D/g, "");
   if (customerId.length !== 10) return { ok: false, message: "Save a 10-digit customer ID before testing Google Ads." };
@@ -108,15 +128,23 @@ export async function testStoreGoogleAds(input: {
   });
   if (!token.ok) return token;
   const version = googleAdsVersion();
-  const headers = googleAdsHeaders(token.accessToken, input.developerToken || "", input.loginCustomerId || "");
+  const loginDigits = (input.loginCustomerId || "").replace(/\D/g, "");
+  const listHeaders = googleAdsHeaders(token.accessToken, input.developerToken || "", "");
+  const searchHeaders = googleAdsHeaders(token.accessToken, input.developerToken || "", loginDigits);
   const secrets = [token.accessToken, input.developerToken, input.clientSecret, input.refreshToken];
+  const loginNote = loginDigits ? `login-customer-id=${loginDigits}` : "login-customer-id=none";
   try {
     const listed = await requestJson(
       `https://googleads.googleapis.com/${version}/customers:listAccessibleCustomers`,
-      { headers },
+      { headers: listHeaders },
       secrets,
     );
-    if (!listed.ok) return { ok: false, message: googleAdsError(listed.status, listed.json, listed.errorText) };
+    if (!listed.ok) {
+      return {
+        ok: false,
+        message: `${googleAdsError(listed.status, listed.json, listed.errorText)} Request: GET /${version}/customers:listAccessibleCustomers ${loginNote} was not sent on this call.`,
+      };
+    }
     const names =
       listed.json && typeof listed.json === "object" && "resourceNames" in listed.json
         ? ((listed.json as { resourceNames?: string[] }).resourceNames ?? [])
@@ -125,7 +153,7 @@ export async function testStoreGoogleAds(input: {
       `https://googleads.googleapis.com/${version}/customers/${customerId}/googleAds:search`,
       {
         method: "POST",
-        headers,
+        headers: searchHeaders,
         body: JSON.stringify({
           query:
             "SELECT customer.descriptive_name, metrics.cost_micros FROM customer WHERE segments.date DURING YESTERDAY",
@@ -133,7 +161,12 @@ export async function testStoreGoogleAds(input: {
       },
       secrets,
     );
-    if (!query.ok) return { ok: false, message: googleAdsError(query.status, query.json, query.errorText) };
+    if (!query.ok) {
+      return {
+        ok: false,
+        message: `${googleAdsError(query.status, query.json, query.errorText)} Request: POST /${version}/customers/${customerId}/googleAds:search ${loginNote}.`,
+      };
+    }
     const row =
       query.json && typeof query.json === "object" && "results" in query.json
         ? ((query.json as { results?: Array<{ customer?: { descriptiveName?: string }; metrics?: { costMicros?: string } }> }).results ?? [])[0]
@@ -141,9 +174,11 @@ export async function testStoreGoogleAds(input: {
     const account = row?.customer?.descriptiveName || `customer ${customerId}`;
     const micros = Number(row?.metrics?.costMicros ?? "0");
     const spend = Number.isFinite(micros) ? (micros / 1_000_000).toFixed(2) : "0.00";
+    const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dubai" }).format(new Date(Date.now() - 24 * 60 * 60 * 1000));
     return {
       ok: true,
       message: `Google Ads account ${account}. ${names.length} accessible customer${names.length === 1 ? "" : "s"}. Yesterday's cost ${spend}.`,
+      spend: { date: yesterday, amount: Number(spend) },
     };
   } catch {
     return { ok: false, message: "Could not reach the Google Ads API." };
