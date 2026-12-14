@@ -14,6 +14,7 @@ type DisputeDetail = {
   evidenceSentOn?: string | null;
   amount?: { amount?: string; currencyCode?: string };
   reasonDetails?: { reason?: string; networkReasonCode?: string | null };
+  evidenceAccess?: string | null;
   disputeEvidence?: {
     id: string;
     submitted?: boolean;
@@ -48,7 +49,7 @@ type DisputeDetail = {
       status?: string;
       gateway?: string;
       amountSet?: { shopMoney?: { amount?: string; currencyCode?: string } };
-      paymentDetails?: { avsResultCode?: string | null; cvvResultCode?: string | null; paymentMethodName?: string | null; company?: string | null; name?: string | null } | null;
+      paymentDetails?: { __typename?: string; avsResultCode?: string | null; cvvResultCode?: string | null; paymentMethodName?: string | null; company?: string | null; name?: string | null } | null;
     }>;
     fulfillments?: Array<{
       status?: string;
@@ -203,13 +204,13 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
                   {detail.amount?.amount} {detail.amount?.currencyCode} · {detail.status} · {detail.type} · network {detail.reasonDetails?.networkReasonCode || "—"}
                 </p>
                 <p className="text-sm text-slate-600">Evidence due {detail.evidenceDueBy ? new Date(detail.evidenceDueBy).toLocaleString() : "—"} · {evidence?.submitted ? "Submitted" : "Not submitted"}{detail.evidenceSentOn ? ` · sent ${new Date(detail.evidenceSentOn).toLocaleString()}` : ""}</p>
-                <p className="mt-2 text-sm text-slate-700">IP {evidence?.customerPurchaseIp || "—"}</p>
+                <p className="mt-2 text-sm text-slate-700">IP {evidence?.customerPurchaseIp || (order as { browserIp?: string | null } | null | undefined)?.browserIp || "—"}</p>
                 <p className="text-sm text-slate-700">Billing {addressLine(order?.billingAddress || evidence?.billingAddress)}</p>
                 <p className="text-sm text-slate-700">Shipping {addressLine(order?.shippingAddress || evidence?.shippingAddress)}</p>
                 <ul className="mt-2 space-y-1 text-sm text-slate-700">
                   {(order?.transactions || []).map((txn) => (
                     <li key={txn.id}>
-                      {txn.kind} {txn.status} {txn.gateway} {txn.amountSet?.shopMoney?.amount} {txn.amountSet?.shopMoney?.currencyCode} · {txn.paymentDetails?.paymentMethodName || txn.paymentDetails?.company || "card"} · AVS {txn.paymentDetails?.avsResultCode || "—"} · CVV {txn.paymentDetails?.cvvResultCode || "—"}
+                      {txn.kind} {txn.status} {txn.gateway} {txn.amountSet?.shopMoney?.amount} {txn.amountSet?.shopMoney?.currencyCode} · {txn.paymentDetails?.paymentMethodName || txn.paymentDetails?.company || (txn.paymentDetails?.__typename === "LocalPaymentMethodsPaymentDetails" ? "local payment method" : "card")} · AVS {txn.paymentDetails?.avsResultCode || "—"} · CVV {txn.paymentDetails?.cvvResultCode || "—"}
                     </li>
                   ))}
                 </ul>
@@ -232,6 +233,7 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
               </div>
               <form className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-slate-200" onSubmit={(event) => { event.preventDefault(); void save(); }}>
                 <h3 className="text-sm font-semibold text-slate-950">Evidence</h3>
+                {detail.evidenceAccess && <p className="text-sm text-amber-800">{detail.evidenceAccess}</p>}
                 {FIELDS.map(([key, label]) => (
                   <label key={key} className="block text-xs font-medium text-slate-600">
                     {label}
@@ -243,8 +245,8 @@ export function DisputesWorkspace({ stores }: { stores: StoreDTO[] }) {
                   </label>
                 ))}
                 <div className="flex flex-wrap gap-2">
-                  <Button type="submit" disabled={busy || evidence?.submitted}>Save evidence</Button>
-                  <Button type="button" variant="danger" disabled={busy || evidence?.submitted} onClick={() => setConfirmSubmit(true)}>Submit evidence</Button>
+                  <Button type="submit" disabled={busy || evidence?.submitted || !evidence?.id}>Save evidence</Button>
+                  <Button type="button" variant="danger" disabled={busy || evidence?.submitted || !evidence?.id} onClick={() => setConfirmSubmit(true)}>Submit evidence</Button>
                 </div>
                 {confirmSubmit && (
                   <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-950">
