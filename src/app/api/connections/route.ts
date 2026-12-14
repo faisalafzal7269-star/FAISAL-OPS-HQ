@@ -15,7 +15,7 @@ import {
   writeMccSecret,
   writeProviderSecret,
 } from "@/lib/repository";
-import { normalizeShopDomain } from "@/lib/shopify";
+import { normalizeShopDomain, shopifyCredentialsReady } from "@/lib/shopify";
 import type { MccSecret, PayPalEnvironment, Provider } from "@/lib/types";
 import { PROVIDERS } from "@/lib/types";
 
@@ -114,8 +114,13 @@ async function handleStoreProvider(
   } else if (provider === "shopify") {
     const domain = text(credentials.domain, 200);
     next.domain = domain ? normalizeShopDomain(domain) : previous.domain || "";
+    next.clientId = keep(text(credentials.clientId, 300), previous.clientId);
+    next.clientSecret = keep(text(credentials.clientSecret, 500), previous.clientSecret);
     next.accessToken = keep(text(credentials.accessToken, 500), previous.accessToken);
-    if (!next.domain || !next.accessToken) throw new Error("Shopify needs a myshopify.com domain and an Admin API access token.");
+    delete next.tokenCache;
+    if (!shopifyCredentialsReady(next)) {
+      throw new Error("Shopify needs a myshopify.com domain and either a client ID and secret, or a legacy Admin API access token.");
+    }
   } else if (provider === "cj") {
     next.apiKey = keep(text(credentials.apiKey, 2000), previous.apiKey);
     if (!next.apiKey) throw new Error("CJ needs an API key.");
@@ -137,7 +142,7 @@ async function handleStoreProvider(
 
   let test: { ok: boolean; message: string } | null = null;
   if (action === "test") {
-    test = await runStoreTest(provider, next);
+    test = await runStoreTest(storeId, provider, next);
     await markProviderTest(storeId, provider, test.ok, test.message);
   }
 
@@ -156,7 +161,7 @@ async function handleStoreProvider(
   };
 }
 
-async function runStoreTest(provider: Provider, secret: Record<string, string>) {
+async function runStoreTest(storeId: string, provider: Provider, secret: Record<string, string>) {
   if (provider === "gmail") {
     return testGmailConnection({
       clientId: secret.clientId,
@@ -165,7 +170,14 @@ async function runStoreTest(provider: Provider, secret: Record<string, string>) 
       senderAlias: secret.senderAlias || "",
     });
   }
-  if (provider === "shopify") return testShopifyConnection({ domain: secret.domain, accessToken: secret.accessToken });
+  if (provider === "shopify") {
+    return testShopifyConnection(storeId, {
+      domain: secret.domain,
+      accessToken: secret.accessToken,
+      clientId: secret.clientId,
+      clientSecret: secret.clientSecret,
+    });
+  }
   if (provider === "cj") return testCj({ apiKey: secret.apiKey });
   return testPayPal({
     clientId: secret.clientId,

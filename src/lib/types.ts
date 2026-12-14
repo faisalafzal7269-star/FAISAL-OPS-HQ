@@ -134,7 +134,11 @@ export type GmailSecret = {
 
 export type ShopifySecret = {
   domain: string;
-  accessToken: string;
+  accessToken?: string;
+  clientId?: string;
+  clientSecret?: string;
+  /** Short-lived client-credentials token, encrypted with the rest of the secret. Never sent to the browser. */
+  tokenCache?: string;
 };
 
 export type CjSecret = {

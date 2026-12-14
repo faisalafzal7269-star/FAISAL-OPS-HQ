@@ -97,10 +97,15 @@ Open **Connections & MCC**, pick the store, and save each card. Values are maske
 
 **Shopify**
 
-1. In the store admin: **Settings → Apps → Develop apps**. Create an app and install it.
-2. Admin API scopes for Phase 1: `read_orders`. Add `read_products` later for the uploader.
-3. Save the `*.myshopify.com` domain and the Admin API access token.
-4. **Test connection** calls the shop endpoint. If Shopify rejects the API version, set `SHOPIFY_API_VERSION` to the current quarterly version (`YYYY-01`, `YYYY-04`, `YYYY-07`, or `YYYY-10`).
+New apps are created in the [Dev Dashboard](https://dev.shopify.com). Shopify no longer issues a permanent Admin API token for those apps. Save the shop domain (`*.myshopify.com`), the app client ID, and the client secret. The HQ posts `grant_type=client_credentials` to `https://{shop}.myshopify.com/admin/oauth/access_token`, caches the access token until about five minutes before it expires, and refreshes it once if Shopify returns 401. The client secret and the access token stay on the server.
+
+The three stores already have domains filled in when the column is empty: Curvay `thecurvay.myshopify.com`, The Drenn `thedrenn-cnftwdyz.myshopify.com`, BLANK19 `blank19-t3p1nd4r.myshopify.com`.
+
+Grant `read_orders` for the inbox. Add `read_products` later for the uploader. **Test connection** loads the shop name and reports how many scopes the new token includes.
+
+A legacy custom app can still use a permanent Admin API access token in the optional field. If that token is saved, it is used instead of the client-credentials exchange.
+
+If Shopify rejects the API version, set `SHOPIFY_API_VERSION` to the current quarterly version (`YYYY-01`, `YYYY-04`, `YYYY-07`, or `YYYY-10`).
 
 **CJ Dropshipping**
 

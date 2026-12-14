@@ -12,7 +12,7 @@ export function defaultStores(): StoreDTO[] {
       senderAlias: "hello@curvay.co.uk",
       website: "curvay.com",
       currency: "GBP",
-      shopDomain: null,
+      shopDomain: "thecurvay.myshopify.com",
       adsCustomerId: null,
     },
     {
@@ -23,7 +23,7 @@ export function defaultStores(): StoreDTO[] {
       senderAlias: "hello@thedrenn.co.uk",
       website: "thedrenn.co.uk",
       currency: "GBP",
-      shopDomain: null,
+      shopDomain: "thedrenn-cnftwdyz.myshopify.com",
       adsCustomerId: null,
     },
     {

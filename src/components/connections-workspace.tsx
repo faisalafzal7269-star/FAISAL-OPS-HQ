@@ -9,7 +9,8 @@ type FormState = Record<string, string>;
 
 const BLURBS: Record<Provider, string> = {
   gmail: "OAuth client plus a refresh token with gmail.readonly and gmail.send. The sender alias is the From address, for example hello@curvay.co.uk.",
-  shopify: "Store domain and Admin API access token. Phase 1 reads orders. Product uploads arrive in Phase 2.",
+  shopify:
+    "Store domain plus the Dev Dashboard client ID and secret. The HQ exchanges those for a short-lived Admin API token. A legacy permanent access token still works if you have one.",
   cj: "API key, saved encrypted for Phase 2 cost of goods. The inbox does not call CJ.",
   paypal: "Client ID and secret for dispute monitoring. Choose live or sandbox.",
 };
@@ -140,7 +141,9 @@ function ConnectionCard({
         {connection.provider === "shopify" && (
           <>
             <Field label="Store domain" value={form.domain ?? ""} onChange={(value) => set("domain", value)} placeholder="your-store.myshopify.com" />
-            <SecretField label="Admin API access token" saved={connection.fields.hasAccessToken} value={form.accessToken ?? ""} onChange={(value) => set("accessToken", value)} hint={connection.fields.accessTokenMasked} />
+            <Field label="Client ID" value={form.clientId ?? ""} onChange={(value) => set("clientId", value)} placeholder={connection.fields.clientIdMasked ?? ""} />
+            <SecretField label="Client secret" saved={connection.fields.hasClientSecret} value={form.clientSecret ?? ""} onChange={(value) => set("clientSecret", value)} />
+            <SecretField label="Legacy Admin API access token" saved={connection.fields.hasAccessToken} value={form.accessToken ?? ""} onChange={(value) => set("accessToken", value)} hint={connection.fields.accessTokenMasked} />
           </>
         )}
         {connection.provider === "cj" && (

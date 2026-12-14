@@ -8,9 +8,9 @@ export async function testGmailConnection(secret: GmailSecret) {
   return testGmail(secret);
 }
 
-export async function testShopifyConnection(secret: ShopifySecret) {
+export async function testShopifyConnection(storeId: string, secret: ShopifySecret) {
   const domain = normalizeShopDomain(secret.domain);
-  return testShopify(domain, secret.accessToken);
+  return testShopify(storeId, { ...secret, domain });
 }
 
 export async function testCj(secret: CjSecret): Promise<{ ok: boolean; message: string }> {

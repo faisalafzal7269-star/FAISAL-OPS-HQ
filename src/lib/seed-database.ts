@@ -106,9 +106,21 @@ async function ensureStoreRows(prisma: PrismaClient) {
   }
 }
 
+/** Set the known myshopify domain only when the row has none. Does not touch tickets. */
+async function fillMissingShopDomains(prisma: PrismaClient) {
+  for (const store of defaultStores()) {
+    if (!store.shopDomain) continue;
+    await prisma.store.updateMany({
+      where: { id: store.id, OR: [{ shopDomain: null }, { shopDomain: "" }] },
+      data: { shopDomain: store.shopDomain },
+    });
+  }
+}
+
 export async function ensureDemoSeed(prisma: PrismaClient) {
   if (!isDemoMode()) {
     await ensureStoreRows(prisma);
+    await fillMissingShopDomains(prisma);
     return;
   }
   await prisma.store.deleteMany({
@@ -123,4 +135,5 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   const curvay = await prisma.store.findUnique({ where: { id: "store_curvay" } });
   const blank19 = await prisma.store.findUnique({ where: { id: "store_blank19" } });
   if (!curvay || !blank19) await seedDatabase(prisma);
+  await fillMissingShopDomains(prisma);
 }

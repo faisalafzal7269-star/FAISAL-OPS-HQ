@@ -629,6 +629,8 @@ function fieldsFromSecret(provider: Provider, secret: Record<string, string>, st
     return {
       ...base,
       domain: secret.domain || null,
+      clientIdMasked: maskSecret(secret.clientId),
+      hasClientSecret: Boolean(secret.clientSecret),
       accessTokenMasked: maskSecret(secret.accessToken),
       hasAccessToken: Boolean(secret.accessToken),
     };

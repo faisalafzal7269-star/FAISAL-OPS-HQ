@@ -1,7 +1,7 @@
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk } from "@/lib/http";
 import { getStore, getTicket, readProviderSecret, updateTicket } from "@/lib/repository";
-import { lookupShopifyOrder, mapGateway } from "@/lib/shopify";
+import { lookupShopifyOrder, mapGateway, shopifyCredentialsReady } from "@/lib/shopify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const ticket = ticketId ? await getTicket(ticketId) : null;
     const snapshot = ticket?.order ?? null;
     const secret = await readProviderSecret(storeId, "shopify");
-    if (!secret?.domain || !secret.accessToken) {
+    if (!shopifyCredentialsReady(secret)) {
       if (!snapshot) return jsonError("No Shopify connection and no sample order on this ticket.", 404);
       return jsonOk({
         mode: "demo",
@@ -29,7 +29,17 @@ export async function GET(request: Request) {
         paymentMethod: ticket?.paymentMethod ?? snapshot.paymentGateway,
       });
     }
-    const live = await lookupShopifyOrder(secret.domain, secret.accessToken, { orderNumber, email });
+    const live = await lookupShopifyOrder(
+      storeId,
+      {
+        domain: secret!.domain!,
+        accessToken: secret!.accessToken,
+        clientId: secret!.clientId,
+        clientSecret: secret!.clientSecret,
+        tokenCache: secret!.tokenCache,
+      },
+      { orderNumber, email },
+    );
     if (!live.ok) {
       if (!snapshot) return jsonError(live.message, 502);
       return jsonOk({

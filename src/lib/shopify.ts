@@ -1,6 +1,126 @@
 import { safeHttpUrl } from "./format";
+import { readProviderSecret, writeProviderSecret } from "./repository";
 import { requestJson } from "./remote";
-import type { FinancialStatus, FulfillmentStatus, OrderSnapshot } from "./types";
+import type { FinancialStatus, FulfillmentStatus, OrderSnapshot, ShopifySecret } from "./types";
+
+const TOKEN_SKEW_MS = 5 * 60 * 1000;
+
+type TokenCacheEntry = {
+  token: string;
+  expiresAt: number;
+  scope: string;
+};
+
+const memoryTokens = new Map<string, TokenCacheEntry>();
+
+export function shopifyCredentialsReady(secret: { domain?: string; accessToken?: string; clientId?: string; clientSecret?: string } | null): boolean {
+  if (!secret?.domain) return false;
+  if (secret.accessToken?.trim()) return true;
+  return Boolean(secret.clientId?.trim() && secret.clientSecret?.trim());
+}
+
+function staticToken(secret: ShopifySecret): string | null {
+  const token = secret.accessToken?.trim() ?? "";
+  return token || null;
+}
+
+function parseCache(raw: string | undefined): TokenCacheEntry | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<TokenCacheEntry>;
+    if (!parsed.token || typeof parsed.expiresAt !== "number") return null;
+    return { token: parsed.token, expiresAt: parsed.expiresAt, scope: parsed.scope ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+function cacheIsFresh(entry: TokenCacheEntry): boolean {
+  return entry.expiresAt - Date.now() > TOKEN_SKEW_MS;
+}
+
+export function countScopes(scope: string | null | undefined): number {
+  if (!scope) return 0;
+  return scope.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean).length;
+}
+
+async function exchangeClientCredentials(secret: ShopifySecret): Promise<{ ok: true; entry: TokenCacheEntry } | { ok: false; message: string }> {
+  const clientId = secret.clientId?.trim() ?? "";
+  const clientSecret = secret.clientSecret?.trim() ?? "";
+  if (!clientId || !clientSecret) {
+    return { ok: false, message: "Shopify client credentials are missing." };
+  }
+  try {
+    const result = await requestJson(
+      `https://${secret.domain}/admin/oauth/access_token`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          client_id: clientId,
+          client_secret: clientSecret,
+        }),
+      },
+      [clientId, clientSecret],
+    );
+    const body = result.json && typeof result.json === "object" ? (result.json as { access_token?: string; scope?: string; expires_in?: number }) : {};
+    if (!result.ok || !body.access_token) {
+      return { ok: false, message: `Shopify token request failed (${result.status}). ${result.errorText}` };
+    }
+    const expiresIn = typeof body.expires_in === "number" && body.expires_in > 0 ? body.expires_in : 86399;
+    return {
+      ok: true,
+      entry: {
+        token: body.access_token,
+        expiresAt: Date.now() + expiresIn * 1000,
+        scope: body.scope ?? "",
+      },
+    };
+  } catch {
+    return { ok: false, message: "Could not reach Shopify to exchange client credentials." };
+  }
+}
+
+async function persistTokenCache(storeId: string, secret: ShopifySecret, entry: TokenCacheEntry) {
+  try {
+    const existing = await readProviderSecret(storeId, "shopify");
+    if (!existing) return;
+    await writeProviderSecret(storeId, "shopify", {
+      ...existing,
+      tokenCache: JSON.stringify(entry),
+    });
+  } catch {
+    // The in-memory cache still serves this process.
+  }
+}
+
+export async function getShopifyToken(
+  storeId: string,
+  secret: ShopifySecret,
+  options?: { force?: boolean },
+): Promise<{ ok: true; token: string; scope: string | null } | { ok: false; message: string }> {
+  const legacy = staticToken(secret);
+  if (legacy) return { ok: true, token: legacy, scope: null };
+
+  if (!options?.force) {
+    const memory = memoryTokens.get(storeId);
+    if (memory && cacheIsFresh(memory)) return { ok: true, token: memory.token, scope: memory.scope };
+    const stored = parseCache(secret.tokenCache);
+    if (stored && cacheIsFresh(stored)) {
+      memoryTokens.set(storeId, stored);
+      return { ok: true, token: stored.token, scope: stored.scope };
+    }
+  } else {
+    memoryTokens.delete(storeId);
+  }
+
+  const exchanged = await exchangeClientCredentials(secret);
+  if (!exchanged.ok) return exchanged;
+  memoryTokens.set(storeId, exchanged.entry);
+  await persistTokenCache(storeId, secret, exchanged.entry);
+  return { ok: true, token: exchanged.entry.token, scope: exchanged.entry.scope };
+}
 
 export function shopifyVersion(): string {
   return process.env.SHOPIFY_API_VERSION?.trim() || "2026-10";
@@ -96,7 +216,7 @@ export function toOrderSnapshot(order: ShopifyOrder, fallbackNumber: string): Or
   };
 }
 
-async function shopifyGet(domain: string, token: string, path: string) {
+async function shopifyRequest(domain: string, token: string, path: string) {
   return requestJson(
     `https://${domain}/admin/api/${shopifyVersion()}/${path}`,
     { headers: { "X-Shopify-Access-Token": token, Accept: "application/json" } },
@@ -104,37 +224,57 @@ async function shopifyGet(domain: string, token: string, path: string) {
   );
 }
 
-export async function testShopify(domain: string, token: string): Promise<{ ok: boolean; message: string }> {
+async function shopifyGet(storeId: string, secret: ShopifySecret, path: string) {
+  const issued = await getShopifyToken(storeId, secret);
+  if (!issued.ok) return { ok: false, status: 401, json: null, errorText: issued.message };
+  let result = await shopifyRequest(secret.domain, issued.token, path);
+  const canRefresh = !staticToken(secret) && Boolean(secret.clientId && secret.clientSecret);
+  if (result.status === 401 && canRefresh) {
+    const refreshed = await getShopifyToken(storeId, secret, { force: true });
+    if (refreshed.ok) result = await shopifyRequest(secret.domain, refreshed.token, path);
+  }
+  return result;
+}
+
+function shopName(json: unknown, fallback: string): string {
+  if (json && typeof json === "object" && "shop" in json) {
+    return String((json as { shop?: { name?: string } }).shop?.name ?? fallback);
+  }
+  return fallback;
+}
+
+export async function testShopify(storeId: string, secret: ShopifySecret): Promise<{ ok: boolean; message: string }> {
   try {
-    const result = await shopifyGet(domain, token, "shop.json");
+    const issued = await getShopifyToken(storeId, secret, { force: !staticToken(secret) });
+    if (!issued.ok) return issued;
+    const result = await shopifyGet(storeId, secret, "shop.json");
     if (!result.ok) {
       return {
         ok: false,
         message: `Shopify returned ${result.status}. If this mentions the API version, set SHOPIFY_API_VERSION. ${result.errorText}`,
       };
     }
-    const name =
-      result.json && typeof result.json === "object" && "shop" in result.json
-        ? String((result.json as { shop?: { name?: string } }).shop?.name ?? domain)
-        : domain;
-    return { ok: true, message: `Connected to ${name}.` };
+    const name = shopName(result.json, secret.domain);
+    if (issued.scope == null) return { ok: true, message: `Connected to ${name}.` };
+    const scopes = countScopes(issued.scope);
+    return { ok: true, message: `Connected to ${name}. Token granted ${scopes} scope${scopes === 1 ? "" : "s"}.` };
   } catch {
     return { ok: false, message: "Could not reach Shopify." };
   }
 }
 
 export async function lookupShopifyOrder(
-  domain: string,
-  token: string,
+  storeId: string,
+  secret: ShopifySecret,
   query: { orderNumber?: string; email?: string },
 ): Promise<{ ok: true; order: OrderSnapshot } | { ok: false; message: string }> {
   const number = query.orderNumber?.replace(/^#/, "").trim();
   try {
     let result = number
-      ? await shopifyGet(domain, token, `orders.json?status=any&limit=5&name=${encodeURIComponent(number)}`)
-      : await shopifyGet(domain, token, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email || "")}`);
+      ? await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&name=${encodeURIComponent(number)}`)
+      : await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email || "")}`);
     if (!result.ok && query.email) {
-      result = await shopifyGet(domain, token, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email)}`);
+      result = await shopifyGet(storeId, secret, `orders.json?status=any&limit=5&email=${encodeURIComponent(query.email)}`);
     }
     if (!result.ok) {
       return { ok: false, message: `Shopify returned ${result.status}. ${result.errorText}` };
