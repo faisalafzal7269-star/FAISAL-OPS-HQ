@@ -41,3 +41,9 @@ export function getDemoState(): { demo: boolean; reason: DemoReason } {
 export function isDemoMode(): boolean {
   return getDemoState().demo;
 }
+
+export function isOwnerEmail(email: string | null | undefined): boolean {
+  const owner = (process.env.OWNER_EMAIL ?? "").toLowerCase().trim();
+  const candidate = (email ?? "").toLowerCase().trim();
+  return Boolean(owner) && candidate === owner;
+}

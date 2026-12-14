@@ -1,13 +1,19 @@
-import { randomBytes } from "crypto";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { isDemoMode } from "./demo";
+import { isDemoMode, isOwnerEmail } from "./demo";
 
-const ephemeralSecret = randomBytes(32).toString("hex");
+let ephemeralSecret: string | undefined;
+
+function randomSecret(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function authSecret(): string {
   if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
   if (isDemoMode()) return "demo-mode-only-not-for-production";
+  ephemeralSecret ??= randomSecret();
   return ephemeralSecret;
 }
 
@@ -23,6 +29,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       ? [Google({ clientId: googleId, clientSecret: googleSecret })]
       : [],
   callbacks: {
+    authorized({ auth: session, request }) {
+      if (isDemoMode()) return true;
+      const path = request.nextUrl.pathname;
+      if (
+        path === "/login" ||
+        path.startsWith("/login/") ||
+        path === "/access-denied" ||
+        path.startsWith("/access-denied/") ||
+        path.startsWith("/api/")
+      ) {
+        return true;
+      }
+      return isOwnerEmail(session?.user?.email);
+    },
     async signIn({ user, profile }) {
       if (!isDemoMode() && !process.env.AUTH_SECRET) return false;
       const owner = (process.env.OWNER_EMAIL || "").toLowerCase().trim();

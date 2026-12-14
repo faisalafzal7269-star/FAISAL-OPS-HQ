@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { buildDemoDataset } from "./demo-data";
+import { isDemoMode } from "./demo";
+import { buildDemoDataset, defaultStores } from "./demo-data";
 
 export async function seedDatabase(prisma: PrismaClient) {
   const data = buildDemoDataset();
@@ -84,7 +85,32 @@ export async function seedDatabase(prisma: PrismaClient) {
   }
 }
 
+/** Create any missing brand row. Does not write tickets or delete stores. */
+async function ensureStoreRows(prisma: PrismaClient) {
+  for (const store of defaultStores()) {
+    const existing = await prisma.store.findUnique({ where: { id: store.id } });
+    if (existing) continue;
+    await prisma.store.create({
+      data: {
+        id: store.id,
+        name: store.name,
+        slug: store.slug,
+        brandKey: store.brandKey,
+        senderAlias: store.senderAlias,
+        website: store.website,
+        currency: store.currency,
+        shopDomain: store.shopDomain,
+        adsCustomerId: store.adsCustomerId,
+      },
+    });
+  }
+}
+
 export async function ensureDemoSeed(prisma: PrismaClient) {
+  if (!isDemoMode()) {
+    await ensureStoreRows(prisma);
+    return;
+  }
   await prisma.store.deleteMany({
     where: {
       OR: [
