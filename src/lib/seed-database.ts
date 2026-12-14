@@ -1,12 +1,36 @@
 import type { PrismaClient } from "@prisma/client";
-import { decryptJson, encryptJson, hasEncryptionKey } from "./crypto";
+import { blockCredentialTables } from "./credential-guard";
 import { isDemoMode } from "./demo";
 import { buildDemoDataset, defaultStores } from "./demo-data";
 
+const APP_COLUMNS = [
+  `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "gmailHistoryId" TEXT`,
+  `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "gmailPageToken" TEXT`,
+  `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "gmailSyncedAt" TIMESTAMP(3)`,
+  `ALTER TABLE "Store" ADD COLUMN IF NOT EXISTS "gmailSyncError" TEXT`,
+  `ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "snippet" TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "unread" BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "labels" JSONB NOT NULL DEFAULT '[]'`,
+  `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "rfcMessageId" TEXT`,
+  `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachments" JSONB NOT NULL DEFAULT '[]'`,
+];
+
+let columnsReady = false;
+
+/** Add inbox columns the Prisma client selects. Does not read or write credentials. */
+export async function ensureAppColumns(prisma: PrismaClient) {
+  if (columnsReady) return;
+  for (const sql of APP_COLUMNS) {
+    await prisma.$executeRawUnsafe(sql);
+  }
+  columnsReady = true;
+}
+
 export async function seedDatabase(prisma: PrismaClient) {
+  const db = blockCredentialTables(prisma);
   const data = buildDemoDataset();
   for (const store of data.stores) {
-    await prisma.store.upsert({
+    await db.store.upsert({
       where: { id: store.id },
       create: {
         id: store.id,
@@ -31,7 +55,7 @@ export async function seedDatabase(prisma: PrismaClient) {
     });
   }
 
-  await prisma.store.deleteMany({
+  await db.store.deleteMany({
     where: {
       OR: [
         { id: { in: ["store_valden", "store_noa"] } },
@@ -70,7 +94,7 @@ function blank19SenderAlias(): string {
   return defaultStores().find((store) => store.id === "store_blank19")?.senderAlias || "hello@blank19.com";
 }
 
-/** Write hello@blank19.com onto a saved BLANK19 Gmail connection whose sender is empty. */
+/** Set the BLANK19 store sender when the column is empty. Does not rewrite the Gmail secret. */
 async function fillBlank19GmailAlias(prisma: PrismaClient) {
   const alias = blank19SenderAlias();
   const stores = await prisma.store.findMany({
@@ -81,25 +105,6 @@ async function fillBlank19GmailAlias(prisma: PrismaClient) {
     if (blank19AliasFilled.has(store.id)) continue;
     if (!store.senderAlias.trim()) {
       await prisma.store.update({ where: { id: store.id }, data: { senderAlias: alias } });
-    }
-    if (!hasEncryptionKey()) continue;
-    const row = await prisma.connection.findUnique({
-      where: { storeId_provider: { storeId: store.id, provider: "gmail" } },
-    });
-    if (!row?.ciphertext || !row.iv || !row.authTag) continue;
-    let secret: Record<string, string>;
-    try {
-      secret = decryptJson<Record<string, string>>(row);
-    } catch {
-      continue;
-    }
-    if (!secret || typeof secret !== "object" || Array.isArray(secret)) continue;
-    if (!secret.senderAlias?.trim()) {
-      const sealed = encryptJson({ ...secret, senderAlias: alias });
-      await prisma.connection.update({
-        where: { id: row.id },
-        data: { ciphertext: sealed.ciphertext, iv: sealed.iv, authTag: sealed.authTag },
-      });
     }
     blank19AliasFilled.add(store.id);
   }
@@ -118,7 +123,8 @@ async function fillMissingShopDomains(prisma: PrismaClient) {
 
 /** Remove sample inbox rows so they cannot come back on the next boot. */
 export async function purgeSampleTickets(prisma: PrismaClient) {
-  await prisma.ticket.deleteMany({
+  const db = blockCredentialTables(prisma);
+  await db.ticket.deleteMany({
     where: {
       OR: [
         { customerEmail: { endsWith: "@example.com", mode: "insensitive" } },
@@ -130,14 +136,16 @@ export async function purgeSampleTickets(prisma: PrismaClient) {
 }
 
 export async function ensureDemoSeed(prisma: PrismaClient) {
-  await purgeSampleTickets(prisma);
+  await ensureAppColumns(prisma);
+  const db = blockCredentialTables(prisma);
+  await purgeSampleTickets(db);
   if (!isDemoMode()) {
-    await ensureStoreRows(prisma);
-    await fillMissingShopDomains(prisma);
-    await fillBlank19GmailAlias(prisma);
+    await ensureStoreRows(db);
+    await fillMissingShopDomains(db);
+    await fillBlank19GmailAlias(db);
     return;
   }
-  await prisma.store.deleteMany({
+  await db.store.deleteMany({
     where: {
       OR: [
         { id: { in: ["store_valden", "store_noa"] } },
@@ -146,9 +154,9 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
       ],
     },
   });
-  const curvay = await prisma.store.findUnique({ where: { id: "store_curvay" } });
-  const blank19 = await prisma.store.findUnique({ where: { id: "store_blank19" } });
-  if (!curvay || !blank19) await seedDatabase(prisma);
-  await fillMissingShopDomains(prisma);
-  await fillBlank19GmailAlias(prisma);
+  const curvay = await db.store.findUnique({ where: { id: "store_curvay" } });
+  const blank19 = await db.store.findUnique({ where: { id: "store_blank19" } });
+  if (!curvay || !blank19) await seedDatabase(db);
+  await fillMissingShopDomains(db);
+  await fillBlank19GmailAlias(db);
 }

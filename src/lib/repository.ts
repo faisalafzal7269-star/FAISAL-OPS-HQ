@@ -77,6 +77,16 @@ async function useDb<T>(fn: (db: PrismaClient) => Promise<T>): Promise<{ hit: tr
     return { hit: true, value: await fn(db) };
   } catch (error) {
     if (error instanceof ConfigError) throw error;
+    const code =
+      error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+    const summary = error instanceof Error ? error.message.split("\n").find((line) => line.trim()) ?? "database error" : "database error";
+    console.error(`Database request failed (${code || "unknown"}): ${summary.slice(0, 240)}`);
+    if (error instanceof Error && error.message.startsWith("Cleanup refused")) throw error;
+    if (code === "P2021" || code === "P2022") {
+      throw new ConfigError(
+        "The database schema is behind this deploy. Saved connections were left in place and were not loaded.",
+      );
+    }
     console.error("Postgres was unreachable. Preview data is being used.");
     return { hit: false };
   }
