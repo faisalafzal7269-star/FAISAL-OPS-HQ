@@ -2,7 +2,8 @@ import { syncGmailBatch } from "@/lib/gmail-sync";
 import { resolveStoredGmail } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
-import { getStore, listStores, listTickets, readProviderSecret, updateGmailSync, upsertGmailThread } from "@/lib/repository";
+import { isAutomatedMail, isWeakName } from "@/lib/mail-address";
+import { claimGmailSyncLock, getStore, listStores, listTickets, readProviderSecret, releaseGmailSyncLock, updateGmailSync, upsertGmailThread } from "@/lib/repository";
 import { lookupShopifyOrder } from "@/lib/shopify";
 
 export const runtime = "nodejs";
@@ -30,81 +31,92 @@ async function syncOne(storeId: string) {
       },
     };
   }
+  const lock = await claimGmailSyncLock(storeId);
+  if (lock === "busy") {
+    return {
+      ok: true as const,
+      body: {
+        mode: "live",
+        busy: true,
+        imported: 0,
+        updated: 0,
+        done: false,
+        syncedAt: store.gmailSyncedAt ?? null,
+        syncError: null,
+        message: "Sync is already running. It will continue automatically.",
+      },
+    };
+  }
   const shopify = await readProviderSecret(storeId, "shopify");
   let cursor = { historyId: store.gmailHistoryId ?? null, pageToken: store.gmailPageToken ?? null };
   let imported = 0;
   let updated = 0;
-  let pages = 0;
-  const started = Date.now();
   let error: string | null = null;
   let done = false;
-  while (pages < 6 && Date.now() - started < 25000) {
+  try {
     const result = await syncGmailBatch({ ...gmail, senderAlias: gmail.senderAlias || store.senderAlias }, store, cursor);
     if (!result.ok) {
       if (result.resetHistory) {
         cursor = { historyId: null, pageToken: null };
-        pages += 1;
-        continue;
+      } else {
+        error = result.message;
       }
-      error = result.message;
-      break;
-    }
-    for (const thread of result.batch.threads) {
-      if (shopify && (thread.orderNumber !== "—" || thread.customerEmail)) {
-        const looked = shopify.domain
-          ? await lookupShopifyOrder(
-              storeId,
-              {
-                domain: shopify.domain,
-                accessToken: shopify.accessToken,
-                clientId: shopify.clientId,
-                clientSecret: shopify.clientSecret,
-                tokenCache: shopify.tokenCache,
-              },
-              {
-                orderNumber: thread.orderNumber !== "—" ? thread.orderNumber : undefined,
-                email: thread.customerEmail,
-              },
-            ).catch(() => null)
-          : null;
-        if (looked && looked.ok) {
-          const handle = (store.shopDomain || "").replace(/\.myshopify\.com$/, "");
-          thread.order = {
-            ...looked.order,
-            adminUrl: handle ? `https://admin.shopify.com/store/${handle}/orders?query=${encodeURIComponent(looked.order.orderNumber)}` : null,
-          };
-          thread.orderNumber = looked.order.orderNumber || thread.orderNumber;
-          thread.paymentMethod = looked.order.paymentGateway || thread.paymentMethod;
+    } else {
+      for (const thread of result.batch.threads) {
+        const automated = thread.status === "other" || isAutomatedMail(thread.customerEmail, thread.subject, thread.snippet || "");
+        const orderNumber = thread.orderNumber !== "—" ? thread.orderNumber : undefined;
+        const email = automated ? undefined : thread.customerEmail;
+        if (shopify?.domain && (orderNumber || email)) {
+          const looked = await lookupShopifyOrder(
+            storeId,
+            {
+              domain: shopify.domain,
+              accessToken: shopify.accessToken,
+              clientId: shopify.clientId,
+              clientSecret: shopify.clientSecret,
+              tokenCache: shopify.tokenCache,
+            },
+            { orderNumber, email },
+          ).catch(() => null);
+          if (looked && looked.ok) {
+            const handle = (store.shopDomain || shopify.domain).replace(/\.myshopify\.com$/, "");
+            thread.order = {
+              ...looked.order,
+              adminUrl: handle ? `https://admin.shopify.com/store/${handle}/orders?query=${encodeURIComponent(looked.order.orderNumber)}` : null,
+            };
+            thread.orderNumber = looked.order.orderNumber || thread.orderNumber;
+            thread.paymentMethod = looked.order.paymentGateway || thread.paymentMethod;
+            if (looked.customerName && isWeakName(thread.customerName)) thread.customerName = looked.customerName;
+          }
         }
+        const outcome = await upsertGmailThread(thread);
+        if (outcome === "created") imported += 1;
+        else updated += 1;
       }
-      const outcome = await upsertGmailThread(thread);
-      if (outcome === "created") imported += 1;
-      else updated += 1;
+      cursor = { historyId: result.batch.historyId, pageToken: result.batch.pageToken };
+      done = result.batch.done && !result.batch.pageToken;
     }
-    cursor = { historyId: result.batch.historyId, pageToken: result.batch.pageToken };
-    pages += 1;
-    done = result.batch.done && !result.batch.pageToken;
-    if (done) break;
+    await updateGmailSync(storeId, { historyId: cursor.historyId, pageToken: cursor.pageToken, error });
+  } finally {
+    await releaseGmailSyncLock(storeId);
   }
-  await updateGmailSync(storeId, { historyId: cursor.historyId, pageToken: cursor.pageToken, error });
-  const tickets = await listTickets(storeId);
   const refreshed = await getStore(storeId);
   const message = error
     ? error
     : done
       ? `Gmail sync finished. ${imported} new thread${imported === 1 ? "" : "s"}, ${updated} updated.`
-      : `Gmail sync is catching up. ${imported} new, ${updated} updated. It continues on the next sync.`;
+      : `Gmail sync is catching up. ${imported} new, ${updated} updated. Continuing.`;
   return {
     ok: true as const,
     body: {
       mode: "live",
+      busy: false,
       imported,
       updated,
       done,
       syncedAt: refreshed?.gmailSyncedAt ?? new Date().toISOString(),
       syncError: error,
       message,
-      tickets,
     },
   };
 }

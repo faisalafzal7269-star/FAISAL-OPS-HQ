@@ -356,6 +356,30 @@ export async function updateStore(
   return clone(store);
 }
 
+const GMAIL_LOCK_MS = 20_000;
+
+export async function claimGmailSyncLock(storeId: string): Promise<"claimed" | "busy"> {
+  const claimed = await useDb(async (db) => {
+    const staleBefore = new Date(Date.now() - GMAIL_LOCK_MS);
+    const count = await db.store.updateMany({
+      where: {
+        id: storeId,
+        OR: [{ gmailSyncLockedAt: null }, { gmailSyncLockedAt: { lt: staleBefore } }],
+      },
+      data: { gmailSyncLockedAt: new Date() },
+    });
+    return count.count > 0 ? ("claimed" as const) : ("busy" as const);
+  });
+  return claimed.hit ? claimed.value : "claimed";
+}
+
+export async function releaseGmailSyncLock(storeId: string): Promise<void> {
+  await useDb(async (db) => {
+    await db.store.update({ where: { id: storeId }, data: { gmailSyncLockedAt: null } });
+    return true;
+  });
+}
+
 export async function updateGmailSync(
   storeId: string,
   patch: { historyId: string | null; pageToken: string | null; error: string | null },
@@ -553,6 +577,7 @@ export async function upsertGmailThread(input: {
   snippet?: string;
   unread?: boolean;
   labels?: string[];
+  status?: TicketStatus;
 }): Promise<"created" | "updated"> {
   const fromDb = await useDb(async (db) => {
     const existing = await db.ticket.findFirst({
@@ -572,7 +597,7 @@ export async function upsertGmailThread(input: {
           language: input.language,
           paymentMethod: input.paymentMethod,
           chargebackRisk: input.chargebackRisk,
-          status: "needs_reply",
+          status: input.status ?? "needs_reply",
           category: input.category,
           draftSubject: input.draftSubject,
           draftBody: input.draftBody,
@@ -619,11 +644,12 @@ export async function upsertGmailThread(input: {
       });
     }
     const latest = input.messages[input.messages.length - 1];
+    const preserved = existing.status === "resolved" || existing.status === "waiting" || existing.status === "urgent";
     await db.ticket.update({
       where: { id: existing.id },
       data: {
         lastMessageAt: latest ? new Date(latest.sentAt) : undefined,
-        status: fresh.length && existing.status !== "resolved" ? "needs_reply" : undefined,
+        status: preserved ? undefined : input.status ?? (fresh.length ? "needs_reply" : undefined),
         subject: input.subject,
         customerName: input.customerName,
         customerEmail: input.customerEmail,
@@ -653,7 +679,7 @@ export async function upsertGmailThread(input: {
       language: input.language,
       paymentMethod: input.paymentMethod,
       chargebackRisk: input.chargebackRisk,
-      status: "needs_reply",
+      status: input.status ?? "needs_reply",
       category: input.category,
       draftSubject: input.draftSubject,
       draftBody: input.draftBody,
@@ -679,7 +705,9 @@ export async function upsertGmailThread(input: {
   if (fresh.length) {
     existing.lastMessageAt = fresh[fresh.length - 1].sentAt;
     existing.updatedAt = new Date().toISOString();
-    if (existing.status !== "resolved") existing.status = "needs_reply";
+    const preserved = existing.status === "resolved" || existing.status === "waiting" || existing.status === "urgent";
+    if (!preserved && input.status) existing.status = input.status;
+    else if (!preserved && fresh.length) existing.status = "needs_reply";
   }
   return "updated";
 }
