@@ -170,7 +170,7 @@ function ConnectionCard({
               label="Sender alias"
               value={form.senderAlias ?? ""}
               onChange={(value) => set("senderAlias", value)}
-              placeholder={store.brandKey === "blank19" ? "Leave blank until the inbox alias is ready" : "hello@brand.com"}
+              placeholder={store.brandKey === "blank19" ? "hello@blank19.com" : "hello@brand.com"}
             />
             <button type="button" className="text-xs font-medium text-slate-500 underline" onClick={() => setAdvanced((open) => !open)}>
               {advanced ? "Hide advanced" : "Advanced"}
