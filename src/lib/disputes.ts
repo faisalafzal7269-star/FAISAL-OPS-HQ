@@ -107,7 +107,7 @@ const ORDER_QUERY = `query OrderByName($query: String!) {
 
 const SAVE_MUTATION = `mutation SaveDisputeEvidence($id: ID!, $input: ShopifyPaymentsDisputeEvidenceUpdateInput!) {
   disputeEvidenceUpdate(id: $id, input: $input) {
-    disputeEvidence { id submitted uncategorizedText }
+    disputeEvidence { id submitted uncategorizedText dispute { status evidenceSentOn } }
     userErrors { field message }
   }
 }`;
@@ -260,7 +260,7 @@ async function restEvidence(storeId: string, disputeGid: string) {
   const secret = await secretFor(storeId);
   const result = await shopifyAdminGet(storeId, secret, `shopify_payments/disputes/${disputeId}/dispute_evidences.json`);
   if (!result.ok) {
-    return { evidence: null, files: [], note: `Evidence package is not readable (${result.status}). The Shopify app needs read_shopify_payments_dispute_evidences.` };
+    return { evidence: null, files: [], note: `The saved Shopify token cannot read the evidence package (GraphQL requires read_shopify_payments_dispute_evidences; the REST record returned ${result.status}). Any draft Disputifier already saved stays in Shopify until that scope is on the app.` };
   }
   const rows = (result.json as { dispute_evidences?: Array<Record<string, unknown>> } | null)?.dispute_evidences || [];
   const filesResult = await shopifyAdminGet(storeId, secret, `shopify_payments/disputes/${disputeId}/dispute_file_uploads.json`);
@@ -361,9 +361,17 @@ export async function saveDisputeEvidence(storeId: string, evidenceId: string, f
 
 export async function submitDisputeEvidence(storeId: string, evidenceId: string) {
   const data = await run<{
-    disputeEvidenceUpdate?: { disputeEvidence?: { id?: string; submitted?: boolean }; userErrors?: Array<{ message?: string }> };
+    disputeEvidenceUpdate?: {
+      disputeEvidence?: { id?: string; submitted?: boolean; dispute?: { status?: string | null; evidenceSentOn?: string | null } };
+      userErrors?: Array<{ message?: string }>;
+    };
   }>(storeId, SAVE_MUTATION, { id: evidenceId, input: { submitEvidence: true } });
   const errors = data.disputeEvidenceUpdate?.userErrors?.map((error) => error.message).filter(Boolean) || [];
   if (errors.length) throw new Error(errors.join(" "));
-  return data.disputeEvidenceUpdate?.disputeEvidence || null;
+  const evidence = data.disputeEvidenceUpdate?.disputeEvidence || null;
+  const sent = Boolean(evidence?.submitted || evidence?.dispute?.evidenceSentOn);
+  if (!sent) {
+    throw new Error("Shopify did not submit this evidence. Save still works, but the card network only accepts the final submit from the Shopify admin.");
+  }
+  return evidence;
 }
