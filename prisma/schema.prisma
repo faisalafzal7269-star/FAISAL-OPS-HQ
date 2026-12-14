@@ -7,6 +7,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model UploadJob {
+  id           String   @id @default(cuid())
+  storeId      String
+  sheetUrl     String
+  instructions String   @db.Text
+  notes        String   @default("") @db.Text
+  attachments  Json     @default("[]")
+  status       String   @default("New")
+  activity     Json     @default("[]")
+  results      Json     @default("[]")
+  questions    Json     @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
 model Store {
   id            String       @id
   name          String

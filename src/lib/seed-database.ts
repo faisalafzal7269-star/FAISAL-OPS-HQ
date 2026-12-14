@@ -13,6 +13,22 @@ const APP_COLUMNS = [
   `ALTER TABLE "Ticket" ADD COLUMN IF NOT EXISTS "labels" JSONB NOT NULL DEFAULT '[]'`,
   `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "rfcMessageId" TEXT`,
   `ALTER TABLE "Message" ADD COLUMN IF NOT EXISTS "attachments" JSONB NOT NULL DEFAULT '[]'`,
+  `CREATE TABLE IF NOT EXISTS "UploadJob" (
+    "id" TEXT NOT NULL,
+    "storeId" TEXT NOT NULL,
+    "sheetUrl" TEXT NOT NULL,
+    "instructions" TEXT NOT NULL,
+    "notes" TEXT NOT NULL DEFAULT '',
+    "attachments" JSONB NOT NULL DEFAULT '[]',
+    "status" TEXT NOT NULL DEFAULT 'New',
+    "activity" JSONB NOT NULL DEFAULT '[]',
+    "results" JSONB NOT NULL DEFAULT '[]',
+    "questions" JSONB NOT NULL DEFAULT '[]',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "UploadJob_pkey" PRIMARY KEY ("id")
+  )`,
+  `CREATE INDEX IF NOT EXISTS "UploadJob_status_createdAt_idx" ON "UploadJob"("status", "createdAt")`,
 ];
 
 let columnsReady = false;
