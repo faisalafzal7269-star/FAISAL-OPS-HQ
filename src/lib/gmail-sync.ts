@@ -1,6 +1,7 @@
 import { composeDraft, defaultFlags, type DraftContext } from "./drafter";
 import { replySubject } from "./format";
 import { detectCategory, detectLanguage, extractOrderNumber, type GmailThreadImport } from "./gmail";
+import { isAutomatedMail, parseMailbox } from "./mail-address";
 import { googleAccessToken } from "./google";
 import { requestJson } from "./remote";
 import type { GmailSecret, MessageDTO, OrderSnapshot, StoreDTO } from "./types";
@@ -77,9 +78,7 @@ function attachments(part: GmailPart | undefined, found: Array<{ filename: strin
 }
 
 function parseAddress(value: string): { name: string; email: string } {
-  const match = value.match(/^(.*)<([^>]+)>$/);
-  if (!match) return { name: value.trim(), email: value.trim() };
-  return { name: match[1].replace(/"/g, "").trim() || match[2].trim(), email: match[2].trim() };
+  return parseMailbox(value);
 }
 
 function labelName(id: string): string | null {
@@ -166,6 +165,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
   const corpus = `${subject}\n${snippet}\n${inbound?.body ?? ""}`;
   const language = detectLanguage(corpus);
   const orderNumber = extractOrderNumber(corpus, store.brandKey) || "—";
+  const automated = isAutomatedMail(customerEmail, subject, corpus);
   const category = detectCategory(corpus, "UNFULFILLED");
   const order = placeholderOrder(orderNumber, messages[0].sentAt, store.currency || "GBP");
   const ctx: DraftContext = {
@@ -200,6 +200,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
     snippet: snippet.slice(0, 240),
     unread,
     labels: [...labels],
+    status: automated ? "other" : "needs_reply",
   };
 }
 
@@ -221,6 +222,23 @@ export async function syncGmailBatch(
       ? String((profile.json as { historyId?: string }).historyId || "")
       : "";
 
+  if (cursor.pageToken?.startsWith("pending:")) {
+    const matched = /^pending:([^:]*):(.*)$/.exec(cursor.pageToken);
+    const savedHistory = matched?.[1] || cursor.historyId;
+    const ids = (matched?.[2] || "").split(",").filter(Boolean);
+    const threads = await loadThreads(token.accessToken, mailbox, store, ids.slice(0, 4));
+    const rest = ids.slice(4);
+    return {
+      ok: true,
+      batch: {
+        threads,
+        historyId: rest.length ? cursor.historyId : savedHistory || currentHistory || null,
+        pageToken: rest.length ? `pending:${savedHistory}:${rest.join(",")}` : null,
+        done: rest.length === 0,
+      },
+    };
+  }
+
   if (cursor.historyId && !cursor.pageToken) {
     const history = await gmailGet(
       token.accessToken,
@@ -238,18 +256,31 @@ export async function syncGmailBatch(
         if (added.message?.threadId) threadIds.add(added.message.threadId);
       }
     }
-    const threads = await loadThreads(token.accessToken, mailbox, store, [...threadIds].slice(0, 40));
+    const queued = [...threadIds];
+    const threads = await loadThreads(token.accessToken, mailbox, store, queued.slice(0, 4));
+    const rest = queued.slice(4);
     const nextHistory =
       history.json && typeof history.json === "object" && "historyId" in history.json
         ? String((history.json as { historyId?: string }).historyId || currentHistory)
         : currentHistory;
+    if (rest.length) {
+      return {
+        ok: true,
+        batch: {
+          threads,
+          historyId: cursor.historyId,
+          pageToken: `pending:${nextHistory || currentHistory}:${rest.join(",")}`,
+          done: false,
+        },
+      };
+    }
     return { ok: true, batch: { threads, historyId: nextHistory || currentHistory, pageToken: null, done: true } };
   }
 
   const page = cursor.pageToken ? `&pageToken=${encodeURIComponent(cursor.pageToken)}` : "";
   const list = await gmailGet(
     token.accessToken,
-    `messages?maxResults=50&q=${encodeURIComponent(BACKFILL_QUERY)}${page}`,
+    `messages?maxResults=4&q=${encodeURIComponent(BACKFILL_QUERY)}${page}`,
   );
   if (!list.ok) {
     const scope = list.status === 403 ? " The refresh token needs gmail.readonly." : "";

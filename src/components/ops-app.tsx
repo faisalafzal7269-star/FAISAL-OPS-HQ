@@ -87,7 +87,6 @@ export function OpsApp({
   const [connectionsFor, setConnectionsFor] = useState("");
   const [connectionsError, setConnectionsError] = useState<string | null>(null);
   const [mcc, setMcc] = useState<MccPublic | null>(null);
-  const [aiLive, setAiLive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -126,7 +125,6 @@ export function OpsApp({
       setConnections(result.connections);
       setConnectionsFor(storeId);
       setMcc(result.mcc);
-      setAiLive(result.ai.configured);
       setConnectionsError(null);
     } catch (error) {
       if (controller.signal.aborted || requestId !== connectionLoad.current || activeIdRef.current !== storeId) return;
@@ -232,30 +230,51 @@ export function OpsApp({
 
   async function syncInbox() {
     if (!active) return;
+    const storeId = active.id;
     setSyncing(true);
+    const started = Date.now();
+    let stalls = 0;
     try {
-      const result = await api<{ message: string; mode: string; tickets: TicketDTO[]; syncedAt?: string | null; syncError?: string | null; done?: boolean }>(
-        `/api/gmail/sync?storeId=${encodeURIComponent(active.id)}`,
-        { method: "POST", body: "{}" },
-      );
-      setTickets((current) => {
-        const map = new Map(current.map((ticket) => [ticket.id, ticket]));
-        for (const ticket of result.tickets) {
-          const previous = map.get(ticket.id);
-          if (!previous || ticket.updatedAt >= previous.updatedAt) map.set(ticket.id, ticket);
+      let done = false;
+      while (!done && Date.now() - started < 8 * 60 * 1000 && stalls < 6) {
+        const result = await api<{
+          message: string;
+          mode: string;
+          tickets?: TicketDTO[];
+          syncedAt?: string | null;
+          syncError?: string | null;
+          done?: boolean;
+          busy?: boolean;
+          imported?: number;
+          updated?: number;
+        }>(`/api/gmail/sync?storeId=${encodeURIComponent(storeId)}`, {
+          method: "POST",
+          body: "{}",
+          signal: AbortSignal.timeout(25_000),
+        });
+        if (result.busy) {
+          stalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          continue;
         }
-        return [...map.values()];
-      });
-      notify(result.message, result.mode === "demo" || result.syncError ? "warn" : "ok");
-      if (result.syncedAt || result.syncError) {
+        stalls = 0;
+        done = Boolean(result.done || result.mode === "demo" || result.syncError);
+        if ((result.imported ?? 0) > 0 || (result.updated ?? 0) > 0 || result.tickets) {
+          const listed = result.tickets
+            ? { tickets: result.tickets }
+            : await api<{ tickets: TicketDTO[] }>(`/api/tickets?storeId=${encodeURIComponent(storeId)}`);
+          setTickets((current) => [...current.filter((ticket) => ticket.storeId !== storeId), ...listed.tickets]);
+        }
         setStores((current) =>
           current.map((store) =>
-            store.id === active.id
-              ? { ...store, gmailSyncedAt: result.syncedAt ?? store.gmailSyncedAt, gmailSyncError: result.syncError ?? null, gmailPageToken: result.done ? null : store.gmailPageToken || "more" }
+            store.id === storeId
+              ? { ...store, gmailSyncedAt: result.syncedAt ?? store.gmailSyncedAt, gmailSyncError: result.syncError ?? null }
               : store,
           ),
         );
+        if (done || result.syncError) notify(result.message, result.mode === "demo" || result.syncError ? "warn" : "ok");
       }
+      if (!done) notify("Inbox sync is still catching up. Open the store again to continue.", "ok");
     } catch (syncError) {
       notify(syncError instanceof Error ? syncError.message : "Sync failed.", "warn");
     } finally {
@@ -372,7 +391,6 @@ export function OpsApp({
               <Pill tone={shopify?.status === "CONNECTED" ? "emerald" : "slate"}>
                 {connectionsReady ? `Shopify ${shopify?.status === "CONNECTED" ? "connected" : "not connected"}` : "Shopify …"}
               </Pill>
-              <Pill tone={aiLive ? "emerald" : "amber"}>{aiLive ? "AI live" : "AI demo"}</Pill>
               <Button variant="secondary" type="button" onClick={() => void syncInbox()} disabled={syncing || !active}>
                 {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                 Sync inbox

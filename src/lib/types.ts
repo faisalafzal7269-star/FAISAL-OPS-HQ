@@ -6,7 +6,8 @@ export type TicketStatus =
   | "needs_reply"
   | "return_request"
   | "waiting"
-  | "resolved";
+  | "resolved"
+  | "other";
 export type FinancialStatus = "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED";
 export type FulfillmentStatus = "DELIVERED" | "IN_TRANSIT" | "UNFULFILLED";
 export type WorkspaceId =
@@ -188,4 +189,5 @@ export const TICKET_STATUSES: TicketStatus[] = [
   "return_request",
   "waiting",
   "resolved",
+  "other",
 ];

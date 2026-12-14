@@ -38,6 +38,7 @@ model Store {
   gmailPageToken  String?
   gmailSyncedAt   DateTime?
   gmailSyncError  String?
+  gmailSyncLockedAt DateTime?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
   connections   Connection[]

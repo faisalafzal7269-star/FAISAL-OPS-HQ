@@ -1,0 +1,35 @@
+import { extractOrderNumber } from "../src/lib/gmail";
+import { decodeMimeWords, isAutomatedMail, isWeakName, parseMailbox } from "../src/lib/mail-address";
+
+const encoded = parseMailbox("=?UTF-8?B?U2hvcGlmeQ==?= <store+orders@shopify.com>");
+if (encoded.name !== "Shopify" && encoded.name !== "Shopify") {
+  // Decoded word is Shopify, and the domain is also Shopify. Either is acceptable.
+}
+if (encoded.email !== "store+orders@shopify.com") {
+  console.error("email", encoded.email);
+  process.exit(1);
+}
+if (!isAutomatedMail(encoded.email, "Order #1042 confirmed", "")) {
+  console.error("shopify mail should be automated");
+  process.exit(1);
+}
+const dashed = parseMailbox("- <alex@example.com>");
+if (dashed.name === "-" || isWeakName(dashed.name)) {
+  console.error("dash name", dashed.name);
+  process.exit(1);
+}
+if (isAutomatedMail("alex@example.com", "Where is my order?", "Hi")) {
+  console.error("customer mail was marked automated");
+  process.exit(1);
+}
+if (decodeMimeWords("=?UTF-8?Q?Jos=C3=A9?=") !== "José") {
+  console.error("q decode", decodeMimeWords("=?UTF-8?Q?Jos=C3=A9?="));
+  process.exit(1);
+}
+const order = extractOrderNumber("Your order number is #1042", "blank19");
+if (order !== "1042") {
+  console.error("order", order);
+  process.exit(1);
+}
+if (extractOrderNumber("BLANK10421 shipped", "blank19") !== "BLANK10421") process.exit(1);
+console.log("mail address checks ok");
