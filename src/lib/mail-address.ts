@@ -10,6 +10,10 @@ const PLATFORMS: Array<[RegExp, string]> = [
   [/aftership\.com$/i, "AfterShip"],
   [/tiktok\.com$/i, "TikTok"],
   [/pinterest\.com$/i, "Pinterest"],
+  [/(^|\.)x\.ai$/i, "xAI"],
+  [/paddle\.com$/i, "Paddle"],
+  [/dianxiaomi\.com$/i, "Dianxiaomi"],
+  [/dianxiaomi\.net$/i, "Dianxiaomi"],
 ];
 
 export function decodeMimeWords(value: string): string {
@@ -59,13 +63,21 @@ export function parseMailbox(value: string): { name: string; email: string } {
   return { name: name || email, email };
 }
 
+const CONSUMER_MAIL = /@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|proton|protonmail)\./i;
+
+const MARKETING =
+  /how to drive traffic|your buyer is waiting|generate \$\s?\d|receipt|invoice|billing|unsubscribe|grow your (store|sales)|marketing|dianxiaomi|paddle|xai|grok/i;
+
 export function isAutomatedMail(email: string, subject: string, body: string): boolean {
   const local = email.split("@")[0]?.toLowerCase() ?? "";
-  if (/^(no-?reply|noreply|notifications?|mailer-daemon|donotreply|do-not-reply|newsletter|receipts?|shipping|tracking)$/.test(local)) {
+  const text = `${subject}\n${body.slice(0, 800)}`;
+  if (/^(no-?reply|noreply|notifications?|mailer-daemon|donotreply|do-not-reply|newsletter|receipts?|billing|shipping|tracking|news)$/.test(local)) {
     return true;
   }
   if (platformLabel(email)) return true;
-  return /\b(wholesale|dropship(?:ping)?|supplier|manufacturer|private label|partnership opportunity|\bmoq\b|alibaba)\b/i.test(
-    `${subject}\n${body.slice(0, 600)}`,
-  );
+  if (/\b(wholesale|dropship(?:ping)?|supplier|manufacturer|private label|partnership opportunity|\bmoq\b|alibaba|dianxiaomi)\b/i.test(text)) {
+    return true;
+  }
+  if (MARKETING.test(text) && !CONSUMER_MAIL.test(email)) return true;
+  return false;
 }

@@ -18,6 +18,13 @@ if (dashed.name === "-" || isWeakName(dashed.name)) {
   console.error("dash name", dashed.name);
   process.exit(1);
 }
+if (!isAutomatedMail("news@shopify.com", "How to drive traffic", "")) process.exit(1);
+if (!isAutomatedMail("billing@paddle.com", "Your Paddle receipt", "")) process.exit(1);
+if (!isAutomatedMail("hello@vendor.example", "We can generate $5k sales", "supplier")) process.exit(1);
+if (isAutomatedMail("alex@gmail.com", "Where is my receipt?", "Hi")) {
+  console.error("customer receipt question was marked automated");
+  process.exit(1);
+}
 if (isAutomatedMail("alex@example.com", "Where is my order?", "Hi")) {
   console.error("customer mail was marked automated");
   process.exit(1);

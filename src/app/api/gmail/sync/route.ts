@@ -1,16 +1,38 @@
+import { after } from "next/server";
 import { syncGmailBatch } from "@/lib/gmail-sync";
 import { resolveStoredGmail } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { isAutomatedMail, isWeakName } from "@/lib/mail-address";
-import { claimGmailSyncLock, getStore, listStores, listTickets, readProviderSecret, releaseGmailSyncLock, updateGmailSync, upsertGmailThread } from "@/lib/repository";
+import { claimGmailSyncLock, getStore, listStores, listTickets, readProviderSecret, releaseGmailSyncLock, updateGmailSync, updateTicket, upsertGmailThread } from "@/lib/repository";
 import { lookupShopifyOrder } from "@/lib/shopify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-async function syncOne(storeId: string) {
+function chainNext(storeId: string, step: number) {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret || step > 400) return;
+  const origin = (process.env.AUTH_URL || "https://faisal-ops-hq.vercel.app").replace(/\/$/, "");
+  after(() => {
+    void fetch(`${origin}/api/gmail/sync?storeId=${encodeURIComponent(storeId)}&step=${step}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}` },
+    }).catch(() => undefined);
+  });
+}
+
+async function reclassifyStore(storeId: string) {
+  const tickets = await listTickets(storeId);
+  for (const ticket of tickets) {
+    if (ticket.status !== "needs_reply") continue;
+    if (!isAutomatedMail(ticket.customerEmail, ticket.subject, ticket.snippet || "")) continue;
+    await updateTicket(ticket.id, { status: "other" });
+  }
+}
+
+async function syncOne(storeId: string, step = 0) {
   const store = await getStore(storeId);
   if (!store) return { ok: false as const, status: 404, message: "Store not found." };
   const secret = await readProviderSecret(storeId, "gmail");
@@ -54,19 +76,28 @@ async function syncOne(storeId: string) {
   let error: string | null = null;
   let done = false;
   try {
-    const result = await syncGmailBatch({ ...gmail, senderAlias: gmail.senderAlias || store.senderAlias }, store, cursor);
-    if (!result.ok) {
-      if (result.resetHistory) {
-        cursor = { historyId: null, pageToken: null };
-      } else {
+    await reclassifyStore(storeId);
+    const deadline = Date.now() + 18_000;
+    let rounds = 0;
+    while (Date.now() < deadline && rounds < 3 && !done && !error) {
+      rounds += 1;
+      const result = await syncGmailBatch({ ...gmail, senderAlias: gmail.senderAlias || store.senderAlias }, store, cursor);
+      if (!result.ok) {
+        if (result.resetHistory) {
+          cursor = { historyId: null, pageToken: null };
+          continue;
+        }
         error = result.message;
+        break;
       }
-    } else {
+      let lookups = 0;
       for (const thread of result.batch.threads) {
         const automated = thread.status === "other" || isAutomatedMail(thread.customerEmail, thread.subject, thread.snippet || "");
+        if (automated) thread.status = "other";
         const orderNumber = thread.orderNumber !== "—" ? thread.orderNumber : undefined;
         const email = automated ? undefined : thread.customerEmail;
-        if (shopify?.domain && (orderNumber || email)) {
+        if (shopify?.domain && lookups < 4 && (orderNumber || email)) {
+          lookups += 1;
           const looked = await lookupShopifyOrder(
             storeId,
             {
@@ -95,11 +126,13 @@ async function syncOne(storeId: string) {
       }
       cursor = { historyId: result.batch.historyId, pageToken: result.batch.pageToken };
       done = result.batch.done && !result.batch.pageToken;
+      await updateGmailSync(storeId, { historyId: cursor.historyId, pageToken: cursor.pageToken, error: null });
     }
-    await updateGmailSync(storeId, { historyId: cursor.historyId, pageToken: cursor.pageToken, error });
+    if (error) await updateGmailSync(storeId, { historyId: cursor.historyId, pageToken: cursor.pageToken, error });
   } finally {
     await releaseGmailSyncLock(storeId);
   }
+  if (!error && !done) chainNext(storeId, step + 1);
   const refreshed = await getStore(storeId);
   const message = error
     ? error
@@ -152,7 +185,8 @@ export async function POST(request: Request) {
       const results = await syncAllStores();
       return jsonOk({ results });
     }
-    const result = await syncOne(storeId);
+    const step = Number(url.searchParams.get("step") || "0");
+    const result = await syncOne(storeId, Number.isFinite(step) ? step : 0);
     if (!result.ok) return jsonError(result.message, result.status);
     return jsonOk(result.body);
   } catch (error) {

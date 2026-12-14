@@ -48,28 +48,22 @@ export function TechnicianWorkspace({ store, stores }: { store: StoreDTO; stores
     setStreaming("");
     setMessages((current) => [...current, { id: `local-${Date.now()}`, role: "user", content: message, createdAt: new Date().toISOString() }]);
     try {
-      const response = await fetch("/api/technician/chat", {
+      const result = await api<{ reply: string }>("/api/technician/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ storeId, message }),
       });
-      if (!response.ok || !response.body) {
-        const data = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error || "The technician could not reply.");
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let text = "";
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        text += decoder.decode(chunk.value, { stream: true });
-        setStreaming(text);
-      }
-      setStreaming("");
+      setMessages((current) => [
+        ...current,
+        { id: `local-reply-${Date.now()}`, role: "assistant", content: result.reply, createdAt: new Date().toISOString() },
+      ]);
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The technician could not reply.");
+      const text = reason instanceof Error ? reason.message : "The technician could not reply.";
+      setError(text);
+      setMessages((current) => [
+        ...current,
+        { id: `local-error-${Date.now()}`, role: "assistant", content: text, createdAt: new Date().toISOString() },
+      ]);
     } finally {
       setBusy(false);
     }

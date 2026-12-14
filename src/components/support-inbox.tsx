@@ -100,6 +100,12 @@ export function SupportInbox({
     [storeTickets, filter, query],
   );
   const selected = storeTickets.find((ticket) => ticket.id === selectedId) ?? null;
+  const orderLinked = Boolean(
+    selected &&
+      selected.order.orderNumber &&
+      selected.order.orderNumber !== "—" &&
+      (orderMode === "live" || selected.order.adminUrl || selected.order.lineItems.length > 0 || Number(selected.order.total) > 0),
+  );
   const draftTicketId = selected?.id ?? "";
   const [draftSource, setDraftSource] = useState(draftTicketId);
   if (draftSource !== draftTicketId) {
@@ -513,8 +519,10 @@ export function SupportInbox({
               <div className="border-b border-slate-100 px-4 py-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-950">Shopify order</h2>
-                  <Pill tone={orderMode === "live" ? "emerald" : "slate"}>{orderMode === "live" ? "Shopify" : "Not linked"}</Pill>
+                  <Pill tone={orderLinked ? "emerald" : "slate"}>{orderLinked ? "Shopify" : "Not linked"}</Pill>
                 </div>
+                {orderLinked ? (
+                  <>
                 <p className="mt-2 text-lg font-semibold tracking-tight text-slate-950">{selected.order.orderNumber}</p>
                 <p className="text-xs text-slate-500">{formatWhen(selected.order.orderedAt)}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -586,6 +594,10 @@ export function SupportInbox({
                   Refresh from Shopify
                 </Button>
                 {orderNote && <p className="mt-2 text-xs text-slate-500">{orderNote}</p>}
+                  </>
+                ) : (
+                  <p className="mt-3 text-sm text-slate-500">No Shopify order is linked to this thread.</p>
+                )}
               </div>
               <div className="px-4 py-4">
                 <h2 className="text-sm font-semibold text-slate-950">AI command</h2>

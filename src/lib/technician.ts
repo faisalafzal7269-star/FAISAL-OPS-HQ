@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { generateText, stepCountIs, streamText, tool } from "ai";
+import { generateText, stepCountIs, tool } from "ai";
 import { z } from "zod";
 import { getPrisma } from "./prisma";
 import { readProviderSecret } from "./repository";
@@ -173,7 +173,18 @@ export async function listPendingProposals(storeId: string): Promise<TechnicianP
   }));
 }
 
-export async function streamTechnicianReply(storeId: string, content: string) {
+export function explainGatewayError(error: unknown): string {
+  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  if (/credit card|customer_verification_required|free AI Gateway/i.test(message)) {
+    return "Grok did not reply. Vercel AI Gateway free credit is blocked until a credit card is added for this team. Open https://vercel.com/faisalafzal7269-star/~/ai-gateway?modal=add-credit-card and add a card. No API key is stored in the app, and xAI does not need a separate key once that card is on the gateway.";
+  }
+  if (/gateway|oidc|provider/i.test(message)) {
+    return `Grok did not reply. ${message}`;
+  }
+  return message;
+}
+
+export async function replyWithTechnician(storeId: string, content: string): Promise<string> {
   const client = await prisma();
   await client.technicianMessage.create({ data: { storeId, role: "user", content: content.slice(0, 8000) } });
   const history = await client.technicianMessage.findMany({
@@ -185,25 +196,29 @@ export async function streamTechnicianReply(storeId: string, content: string) {
     role: row.role === "assistant" ? ("assistant" as const) : ("user" as const),
     content: row.content,
   }));
-  const result = streamText({
-    model: TECHNICIAN_MODEL,
-    system: [
-      "You are the store technician for one Shopify store.",
-      "Use tools to read the store. Never invent product or order data.",
-      "Never send customer email. There is no email tool.",
-      "Any write, including deletes, refunds, cancellations, and bulk edits, must go through proposeChange and wait for the owner's approval card.",
-      "Do not claim a write has happened until a proposal is approved.",
-      `The selected store id is ${storeId}. Stay on this store.`,
-    ].join("\n"),
-    messages,
-    tools: toolsFor(storeId),
-    stopWhen: stepCountIs(6),
-    onFinish: async ({ text }) => {
-      if (!text.trim()) return;
-      await client.technicianMessage.create({ data: { storeId, role: "assistant", content: text.slice(0, 12000) } });
-    },
-  });
-  return result.toTextStreamResponse();
+  try {
+    const result = await generateText({
+      model: TECHNICIAN_MODEL,
+      system: [
+        "You are the store technician for one Shopify store.",
+        "Use tools to read the store. Never invent product or order data.",
+        "Never send customer email. There is no email tool.",
+        "Any write, including deletes, refunds, cancellations, and bulk edits, must go through proposeChange and wait for the owner's approval card.",
+        "Do not claim a write has happened until a proposal is approved.",
+        `The selected store id is ${storeId}. Stay on this store.`,
+      ].join("\n"),
+      messages,
+      tools: toolsFor(storeId),
+      stopWhen: stepCountIs(4),
+    });
+    const text = result.text.trim() || "I could not produce a reply.";
+    await client.technicianMessage.create({ data: { storeId, role: "assistant", content: text.slice(0, 12000) } });
+    return text;
+  } catch (error) {
+    const text = explainGatewayError(error);
+    await client.technicianMessage.create({ data: { storeId, role: "assistant", content: text.slice(0, 12000) } });
+    throw new Error(text);
+  }
 }
 
 export async function approveProposal(id: string): Promise<TechnicianProposalDTO> {

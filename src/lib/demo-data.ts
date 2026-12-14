@@ -11,7 +11,7 @@ export function defaultStores(): StoreDTO[] {
       brandKey: "curvay",
       senderAlias: "hello@curvay.co.uk",
       website: "curvay.com",
-      currency: "GBP",
+      currency: "EUR",
       shopDomain: "thecurvay.myshopify.com",
       adsCustomerId: "851-674-0894",
     },

@@ -226,8 +226,8 @@ export async function syncGmailBatch(
     const matched = /^pending:([^:]*):(.*)$/.exec(cursor.pageToken);
     const savedHistory = matched?.[1] || cursor.historyId;
     const ids = (matched?.[2] || "").split(",").filter(Boolean);
-    const threads = await loadThreads(token.accessToken, mailbox, store, ids.slice(0, 4));
-    const rest = ids.slice(4);
+    const threads = await loadThreads(token.accessToken, mailbox, store, ids.slice(0, 20));
+    const rest = ids.slice(20);
     return {
       ok: true,
       batch: {
@@ -257,8 +257,8 @@ export async function syncGmailBatch(
       }
     }
     const queued = [...threadIds];
-    const threads = await loadThreads(token.accessToken, mailbox, store, queued.slice(0, 4));
-    const rest = queued.slice(4);
+    const threads = await loadThreads(token.accessToken, mailbox, store, queued.slice(0, 20));
+    const rest = queued.slice(20);
     const nextHistory =
       history.json && typeof history.json === "object" && "historyId" in history.json
         ? String((history.json as { historyId?: string }).historyId || currentHistory)
@@ -280,7 +280,7 @@ export async function syncGmailBatch(
   const page = cursor.pageToken ? `&pageToken=${encodeURIComponent(cursor.pageToken)}` : "";
   const list = await gmailGet(
     token.accessToken,
-    `messages?maxResults=4&q=${encodeURIComponent(BACKFILL_QUERY)}${page}`,
+    `messages?maxResults=25&q=${encodeURIComponent(BACKFILL_QUERY)}${page}`,
   );
   if (!list.ok) {
     const scope = list.status === 403 ? " The refresh token needs gmail.readonly." : "";
@@ -308,16 +308,52 @@ export async function syncGmailBatch(
 }
 
 async function loadThreads(accessToken: string, mailbox: string, store: StoreDTO, threadIds: string[]): Promise<GmailThreadImport[]> {
+  if (!threadIds.length) return [];
+  const boundary = "hq_gmail_batch";
+  const body =
+    threadIds
+      .map(
+        (id, index) =>
+          `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <item${index}>\r\n\r\nGET /gmail/v1/users/me/threads/${encodeURIComponent(id)}?format=full\r\n`,
+      )
+      .join("") + `--${boundary}--`;
+  const response = await fetch("https://gmail.googleapis.com/batch/gmail/v1", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": `multipart/mixed; boundary=${boundary}`,
+    },
+    body,
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    const threads: GmailThreadImport[] = [];
+    for (const threadId of threadIds.slice(0, 8)) {
+      const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=metadata`);
+      if (!result.ok || !result.json || typeof result.json !== "object") continue;
+      const rawMessages =
+        "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)
+          ? ((result.json as { messages: Array<Record<string, unknown>> }).messages)
+          : [];
+      const parsed = threadFromGmail(store, mailbox, threadId, rawMessages);
+      if (parsed) threads.push(parsed);
+    }
+    return threads;
+  }
   const threads: GmailThreadImport[] = [];
-  for (const threadId of threadIds) {
-    const result = await gmailGet(accessToken, `threads/${encodeURIComponent(threadId)}?format=full`);
-    if (!result.ok || !result.json || typeof result.json !== "object") continue;
-    const rawMessages =
-      "messages" in result.json && Array.isArray((result.json as { messages?: unknown[] }).messages)
-        ? ((result.json as { messages: Array<Record<string, unknown>> }).messages)
-        : [];
-    const parsed = threadFromGmail(store, mailbox, threadId, rawMessages);
-    if (parsed) threads.push(parsed);
+  const chunks = text.split(new RegExp(`--${boundary}`));
+  for (const chunk of chunks) {
+    const jsonStart = chunk.indexOf("{");
+    if (jsonStart === -1) continue;
+    try {
+      const json = JSON.parse(chunk.slice(jsonStart)) as { id?: string; messages?: Array<Record<string, unknown>> };
+      if (!json.id || !json.messages) continue;
+      const parsed = threadFromGmail(store, mailbox, json.id, json.messages);
+      if (parsed) threads.push(parsed);
+    } catch {
+      continue;
+    }
   }
   return threads;
 }

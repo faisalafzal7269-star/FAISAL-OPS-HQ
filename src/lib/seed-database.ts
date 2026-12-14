@@ -155,6 +155,13 @@ const CHILD_ADS_IDS: Record<string, string> = {
   store_blank19: "948-725-8370",
 };
 
+async function correctCurvayCurrency(prisma: PrismaClient) {
+  await prisma.store.updateMany({
+    where: { id: "store_curvay", currency: "GBP" },
+    data: { currency: "EUR" },
+  });
+}
+
 /** Fill the published Google Ads child ids when a store has none. Does not touch secrets. */
 async function fillAdsCustomerIds(prisma: PrismaClient) {
   for (const [id, adsCustomerId] of Object.entries(CHILD_ADS_IDS)) {
@@ -198,6 +205,7 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
     await ensureStoreRows(db);
     await fillMissingShopDomains(db);
     await fillAdsCustomerIds(db);
+    await correctCurvayCurrency(db);
     await fillBlank19GmailAlias(db);
     return;
   }
@@ -215,5 +223,6 @@ export async function ensureDemoSeed(prisma: PrismaClient) {
   if (!curvay || !blank19) await seedDatabase(db);
   await fillMissingShopDomains(db);
   await fillAdsCustomerIds(db);
+  await correctCurvayCurrency(db);
   await fillBlank19GmailAlias(db);
 }

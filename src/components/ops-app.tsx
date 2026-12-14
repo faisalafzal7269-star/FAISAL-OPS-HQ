@@ -233,49 +233,40 @@ export function OpsApp({
     if (!active) return;
     const storeId = active.id;
     setSyncing(true);
-    const started = Date.now();
-    let stalls = 0;
     try {
-      let done = false;
-      while (!done && Date.now() - started < 8 * 60 * 1000 && stalls < 6) {
-        const result = await api<{
-          message: string;
-          mode: string;
-          tickets?: TicketDTO[];
-          syncedAt?: string | null;
-          syncError?: string | null;
-          done?: boolean;
-          busy?: boolean;
-          imported?: number;
-          updated?: number;
-        }>(`/api/gmail/sync?storeId=${encodeURIComponent(storeId)}`, {
-          method: "POST",
-          body: "{}",
-          signal: AbortSignal.timeout(25_000),
-        });
-        if (result.busy) {
-          stalls += 1;
-          await new Promise((resolve) => setTimeout(resolve, 3000));
-          continue;
-        }
-        stalls = 0;
-        done = Boolean(result.done || result.mode === "demo" || result.syncError);
-        if ((result.imported ?? 0) > 0 || (result.updated ?? 0) > 0 || result.tickets) {
-          const listed = result.tickets
-            ? { tickets: result.tickets }
-            : await api<{ tickets: TicketDTO[] }>(`/api/tickets?storeId=${encodeURIComponent(storeId)}`);
-          setTickets((current) => [...current.filter((ticket) => ticket.storeId !== storeId), ...listed.tickets]);
-        }
-        setStores((current) =>
-          current.map((store) =>
-            store.id === storeId
-              ? { ...store, gmailSyncedAt: result.syncedAt ?? store.gmailSyncedAt, gmailSyncError: result.syncError ?? null }
-              : store,
-          ),
-        );
-        if (done || result.syncError) notify(result.message, result.mode === "demo" || result.syncError ? "warn" : "ok");
+      const result = await api<{
+        message: string;
+        mode: string;
+        tickets?: TicketDTO[];
+        syncedAt?: string | null;
+        syncError?: string | null;
+        done?: boolean;
+        busy?: boolean;
+        imported?: number;
+        updated?: number;
+      }>(`/api/gmail/sync?storeId=${encodeURIComponent(storeId)}`, {
+        method: "POST",
+        body: "{}",
+        signal: AbortSignal.timeout(30_000),
+      });
+      if ((result.imported ?? 0) > 0 || (result.updated ?? 0) > 0 || result.tickets) {
+        const listed = result.tickets
+          ? { tickets: result.tickets }
+          : await api<{ tickets: TicketDTO[] }>(`/api/tickets?storeId=${encodeURIComponent(storeId)}`);
+        setTickets((current) => [...current.filter((ticket) => ticket.storeId !== storeId), ...listed.tickets]);
       }
-      if (!done) notify("Inbox sync is still catching up. Open the store again to continue.", "ok");
+      setStores((current) =>
+        current.map((store) =>
+          store.id === storeId
+            ? { ...store, gmailSyncedAt: result.syncedAt ?? store.gmailSyncedAt, gmailSyncError: result.syncError ?? null }
+            : store,
+        ),
+      );
+      const still = !result.done && !result.syncError && result.mode !== "demo";
+      notify(
+        still ? `${result.message} It keeps going with the store closed.` : result.message,
+        result.mode === "demo" || result.syncError ? "warn" : "ok",
+      );
     } catch (syncError) {
       notify(syncError instanceof Error ? syncError.message : "Sync failed.", "warn");
     } finally {
