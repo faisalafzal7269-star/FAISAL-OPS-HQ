@@ -382,15 +382,26 @@ export function SupportInbox({
               <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
                 <div>
                   <h2 className="text-base font-semibold text-slate-950">{selected.customerName}</h2>
-                  <p className="text-xs text-slate-500">
-                    {selected.customerEmail} · {selected.orderNumber}
-                    {selected.order.adminUrl ? (
-                      <>
-                        {" "}
-                        · <a className="text-indigo-700 underline" href={selected.order.adminUrl} target="_blank" rel="noreferrer">Shopify order</a>
-                      </>
-                    ) : null}
-                  </p>
+                  <p className="text-xs text-slate-500">{selected.customerEmail}</p>
+                  {selected.orderNumber && selected.orderNumber !== "—" && (
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                      <span className="font-medium text-slate-900">{selected.order.orderNumber || selected.orderNumber}</span>
+                      <span>{selected.order.paymentGateway}</span>
+                      <span>{selected.order.financialStatus}</span>
+                      <span>{selected.order.fulfillmentStatus}</span>
+                      {selected.order.trackingNumber && <span>{selected.order.trackingNumber}</span>}
+                      {tracking && (
+                        <a href={tracking} target="_blank" rel="noreferrer" className="text-indigo-700 underline">
+                          Track
+                        </a>
+                      )}
+                      {selected.order.adminUrl && (
+                        <a href={selected.order.adminUrl} target="_blank" rel="noreferrer" className="text-indigo-700 underline">
+                          Shopify
+                        </a>
+                      )}
+                    </p>
+                  )}
                 </div>
                 <label className="text-xs text-slate-500">
                   Status
@@ -499,7 +510,7 @@ export function SupportInbox({
               <div className="border-b border-slate-100 px-4 py-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-950">Shopify order</h2>
-                  <Pill tone={orderMode === "live" ? "emerald" : "amber"}>{orderMode === "live" ? "Shopify" : "Sample order"}</Pill>
+                  <Pill tone={orderMode === "live" ? "emerald" : "slate"}>{orderMode === "live" ? "Shopify" : "Not linked"}</Pill>
                 </div>
                 <p className="mt-2 text-lg font-semibold tracking-tight text-slate-950">{selected.order.orderNumber}</p>
                 <p className="text-xs text-slate-500">{formatWhen(selected.order.orderedAt)}</p>
@@ -534,7 +545,7 @@ export function SupportInbox({
                     <strong>In-transit guard.</strong> Do not process a return, cancellation, or refund as if this parcel was delivered.
                   </div>
                 )}
-                {selected.order.carrier && (
+                {(selected.order.carrier || tracking) && (
                   <p className="mt-3 text-sm text-slate-600">
                     {selected.order.carrier}
                     {selected.order.trackingNumber ? ` · ${selected.order.trackingNumber}` : ""}

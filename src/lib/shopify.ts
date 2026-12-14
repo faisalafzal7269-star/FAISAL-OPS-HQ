@@ -111,6 +111,12 @@ export async function getShopifyToken(
       memoryTokens.set(storeId, stored);
       return { ok: true, token: stored.token, scope: stored.scope };
     }
+    const saved = await readProviderSecret(storeId, "shopify");
+    const fromDb = parseCache(saved?.tokenCache);
+    if (fromDb && cacheIsFresh(fromDb)) {
+      memoryTokens.set(storeId, fromDb);
+      return { ok: true, token: fromDb.token, scope: fromDb.scope };
+    }
   } else {
     memoryTokens.delete(storeId);
   }
@@ -178,7 +184,16 @@ export function mapGateway(names: string[] | undefined): string {
   return gateway || "Unknown";
 }
 
-export function toOrderSnapshot(order: ShopifyOrder, fallbackNumber: string): OrderSnapshot {
+export function publicTrackingUrl(storeId: string, trackingNumber?: string | null, rawUrl?: string | null): string | null {
+  const number = trackingNumber?.trim() || "";
+  if ((storeId === "store_drenn" || storeId === "drenn") && number) {
+    return `https://thedrenn.co.uk/apps/17TRACK?nums=${encodeURIComponent(number)}`;
+  }
+  if (rawUrl && /cjpacket|cjdropshipping|cj\.com/i.test(rawUrl)) return null;
+  return safeHttpUrl(rawUrl);
+}
+
+export function toOrderSnapshot(order: ShopifyOrder, fallbackNumber: string, storeId = ""): OrderSnapshot {
   const fulfillment = order.fulfillments?.[0];
   const fulfillmentStatus = mapFulfillment(order);
   const paymentGateway = mapGateway(order.payment_gateway_names);
@@ -205,7 +220,7 @@ export function toOrderSnapshot(order: ShopifyOrder, fallbackNumber: string): Or
     fulfillmentStatus,
     carrier: fulfillment?.tracking_company || null,
     trackingNumber: fulfillment?.tracking_number || null,
-    trackingUrl: safeHttpUrl(fulfillment?.tracking_url),
+    trackingUrl: publicTrackingUrl(storeId, fulfillment?.tracking_number, fulfillment?.tracking_url),
     lineItems: (order.line_items || []).map((item) => ({
       title: item.title || "Item",
       variant: item.variant_title || "Default",
@@ -287,7 +302,7 @@ export async function lookupShopifyOrder(
       orders.find((order) => (order.name || "").replace(/^#/, "") === number) ||
       orders[0];
     if (!match) return { ok: false, message: "Shopify did not return a matching order." };
-    return { ok: true, order: toOrderSnapshot(match, number || "Order") };
+    return { ok: true, order: toOrderSnapshot(match, number || "Order", storeId) };
   } catch {
     return { ok: false, message: "Could not reach Shopify." };
   }

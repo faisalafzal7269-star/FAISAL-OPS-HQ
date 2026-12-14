@@ -52,7 +52,7 @@ function memory(): MemoryDB {
     const data = getDemoDataset();
     globalMemory.__faisalOps = {
       stores: structuredClone(data.stores),
-      tickets: structuredClone(data.tickets),
+      tickets: [],
       secrets: [],
     };
   }
@@ -382,9 +382,7 @@ export async function listTickets(storeId?: string): Promise<TicketDTO[]> {
     return rows.map((row) => toPublic(mapTicket(row)));
   });
   if (fromDb.hit) return fromDb.value;
-  return memory()
-    .tickets.filter((ticket) => (storeId ? ticket.storeId === storeId : true))
-    .map(toPublic);
+  return [];
 }
 
 export async function getTicket(id: string): Promise<TicketDTO | null> {

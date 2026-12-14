@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import { decryptJson, encryptJson, hasEncryptionKey } from "./crypto";
 import { isDemoMode } from "./demo";
 import { buildDemoDataset, defaultStores } from "./demo-data";
@@ -41,49 +41,6 @@ export async function seedDatabase(prisma: PrismaClient) {
     },
   });
 
-  for (const ticket of data.tickets) {
-    const messageData = ticket.messages.map((message) => ({
-      id: message.id,
-      direction: message.direction,
-      fromName: message.fromName,
-      fromEmail: message.fromEmail,
-      body: message.body,
-      sentAt: new Date(message.sentAt),
-      gmailId: message.gmailId,
-    }));
-    const base = {
-      storeId: ticket.storeId,
-      gmailThreadId: ticket.gmailThreadId,
-      customerName: ticket.customerName,
-      customerEmail: ticket.customerEmail,
-      orderNumber: ticket.orderNumber,
-      subject: ticket.subject,
-      language: ticket.language,
-      paymentMethod: ticket.paymentMethod,
-      chargebackRisk: ticket.chargebackRisk,
-      status: ticket.status,
-      category: ticket.category,
-      draftSubject: ticket.draftSubject,
-      draftBody: ticket.draftBody,
-      draftTranslation: ticket.draftTranslation,
-      draftLanguage: ticket.draftLanguage,
-      lastMessageAt: new Date(ticket.lastMessageAt),
-      orderSnapshot: ticket.order as Prisma.InputJsonValue,
-    };
-    await prisma.message.deleteMany({ where: { ticketId: ticket.id } });
-    await prisma.ticket.upsert({
-      where: { id: ticket.id },
-      create: {
-        id: ticket.id,
-        ...base,
-        messages: { create: messageData },
-      },
-      update: {
-        ...base,
-        messages: { create: messageData },
-      },
-    });
-  }
 }
 
 /** Create any missing brand row. Does not write tickets or delete stores. */
@@ -159,7 +116,21 @@ async function fillMissingShopDomains(prisma: PrismaClient) {
   }
 }
 
+/** Remove sample inbox rows so they cannot come back on the next boot. */
+export async function purgeSampleTickets(prisma: PrismaClient) {
+  await prisma.ticket.deleteMany({
+    where: {
+      OR: [
+        { customerEmail: { endsWith: "@example.com", mode: "insensitive" } },
+        { orderNumber: { startsWith: "DEMO", mode: "insensitive" } },
+        { id: { in: ["tck_lena_size", "tck_marta_quality", "tck_emily_transit", "tck_hannah_photos", "tck_priya_resolved", "tck_sophie_delivery", "tck_oliver_size", "tck_marcus_hoodie", "tck_aaliyah_transit"] } },
+      ],
+    },
+  });
+}
+
 export async function ensureDemoSeed(prisma: PrismaClient) {
+  await purgeSampleTickets(prisma);
   if (!isDemoMode()) {
     await ensureStoreRows(prisma);
     await fillMissingShopDomains(prisma);

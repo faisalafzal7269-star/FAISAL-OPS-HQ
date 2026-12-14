@@ -165,7 +165,7 @@ export function threadFromGmail(store: StoreDTO, mailbox: string, threadId: stri
   const inbound = [...messages].reverse().find((message) => message.direction === "inbound");
   const corpus = `${subject}\n${snippet}\n${inbound?.body ?? ""}`;
   const language = detectLanguage(corpus);
-  const orderNumber = extractOrderNumber(corpus) || "—";
+  const orderNumber = extractOrderNumber(corpus, store.brandKey) || "—";
   const category = detectCategory(corpus, "UNFULFILLED");
   const order = placeholderOrder(orderNumber, messages[0].sentAt, store.currency || "GBP");
   const ctx: DraftContext = {
