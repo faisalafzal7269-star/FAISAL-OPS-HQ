@@ -1,5 +1,5 @@
 import { readProviderSecret } from "./repository";
-import { shopifyCredentialsReady, shopifyGraphql } from "./shopify";
+import { shopifyAdminGet, shopifyCredentialsReady, shopifyGraphql } from "./shopify";
 import type { ShopifySecret } from "./types";
 
 const LIST_QUERY = `query DisputeList {
@@ -224,17 +224,99 @@ const DETAIL_WITHOUT_EVIDENCE = `query DisputeDetail($id: ID!) {
   }
 }`;
 
+function numericId(gid: string): string {
+  return gid.match(/(\d+)$/)?.[1] || "";
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function mapRestEvidence(row: Record<string, unknown>) {
+  return {
+    id: row.id != null ? `gid://shopify/ShopifyPaymentsDisputeEvidence/${row.id}` : "",
+    submitted: Boolean(row.submitted),
+    accessActivityLog: textOrNull(row.access_activity_log),
+    billingAddress: row.billing_address && typeof row.billing_address === "object" ? row.billing_address : null,
+    shippingAddress: row.shipping_address && typeof row.shipping_address === "object" ? row.shipping_address : null,
+    cancellationPolicyDisclosure: textOrNull(row.cancellation_policy_disclosure),
+    cancellationRebuttal: textOrNull(row.cancellation_rebuttal),
+    customerEmailAddress: textOrNull(row.customer_email_address),
+    customerFirstName: textOrNull(row.customer_first_name),
+    customerLastName: textOrNull(row.customer_last_name),
+    customerPurchaseIp: textOrNull(row.customer_purchase_ip),
+    productDescription: textOrNull(row.product_description),
+    refundPolicyDisclosure: textOrNull(row.refund_policy_disclosure),
+    refundRefusalExplanation: textOrNull(row.refund_refusal_explanation),
+    uncategorizedText: textOrNull(row.uncategorized_text),
+    fulfillments: Array.isArray(row.fulfillments) ? row.fulfillments : [],
+    disputeFileUploads: [] as Array<{ id: string; filename: string | null }>,
+  };
+}
+
+async function restEvidence(storeId: string, disputeGid: string) {
+  const disputeId = numericId(disputeGid);
+  if (!disputeId) return { evidence: null as ReturnType<typeof mapRestEvidence> | null, files: [] as Array<Record<string, unknown>>, note: "" };
+  const secret = await secretFor(storeId);
+  const result = await shopifyAdminGet(storeId, secret, `shopify_payments/disputes/${disputeId}/dispute_evidences.json`);
+  if (!result.ok) {
+    return { evidence: null, files: [], note: `Evidence package is not readable (${result.status}). The Shopify app needs read_shopify_payments_dispute_evidences.` };
+  }
+  const rows = (result.json as { dispute_evidences?: Array<Record<string, unknown>> } | null)?.dispute_evidences || [];
+  const filesResult = await shopifyAdminGet(storeId, secret, `shopify_payments/disputes/${disputeId}/dispute_file_uploads.json`);
+  const files = filesResult.ok
+    ? ((filesResult.json as { dispute_file_uploads?: Array<Record<string, unknown>> } | null)?.dispute_file_uploads || [])
+    : [];
+  const evidence = rows[0] ? mapRestEvidence(rows[0]) : null;
+  if (evidence) {
+    evidence.disputeFileUploads = files.map((file) => ({
+      id: String(file.id || ""),
+      filename: typeof file.file_name === "string" ? file.file_name : typeof file.filename === "string" ? file.filename : null,
+    }));
+  }
+  return { evidence, files, note: rows[0] ? "" : "Shopify returned no saved evidence for this dispute." };
+}
+
+async function orderClient(storeId: string, orderGid: string) {
+  const orderId = numericId(orderGid);
+  if (!orderId) return null;
+  const secret = await secretFor(storeId);
+  const result = await shopifyAdminGet(storeId, secret, `orders/${orderId}.json?fields=id,browser_ip,client_details,payment_gateway_names`);
+  if (!result.ok) return null;
+  const order = (result.json as { order?: { browser_ip?: string | null; client_details?: Record<string, unknown> | null; payment_gateway_names?: string[] } } | null)?.order;
+  if (!order) return null;
+  return {
+    browserIp: order.browser_ip || (typeof order.client_details?.browser_ip === "string" ? order.client_details.browser_ip : null),
+    clientDetails: order.client_details || null,
+    paymentGatewayNames: order.payment_gateway_names || [],
+  };
+}
+
+async function withOrderClient(storeId: string, dispute: Record<string, unknown>) {
+  const order = dispute.order as { id?: string } | null;
+  if (!order?.id) return dispute;
+  const client = await orderClient(storeId, order.id);
+  if (!client) return dispute;
+  return { ...dispute, order: { ...order, browserIp: client.browserIp, clientDetails: client.clientDetails, paymentGatewayNames: client.paymentGatewayNames } };
+}
+
 export async function getDispute(storeId: string, id: string) {
   try {
     const data = await run<{ dispute?: Record<string, unknown> | null }>(storeId, DETAIL_QUERY, { id });
     if (!data.dispute) throw new Error("Dispute not found.");
-    return data.dispute;
+    return withOrderClient(storeId, data.dispute);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (!/access denied|read_shopify_payments_dispute_evidences/i.test(message)) throw error;
     const data = await run<{ dispute?: Record<string, unknown> | null }>(storeId, DETAIL_WITHOUT_EVIDENCE, { id });
     if (!data.dispute) throw new Error("Dispute not found.");
-    return { ...data.dispute, evidenceAccess: "The Shopify app token is missing read_shopify_payments_dispute_evidences, so the saved evidence text could not be read." };
+    const packed = await restEvidence(storeId, id);
+    const dispute = await withOrderClient(storeId, {
+      ...data.dispute,
+      disputeEvidence: packed.evidence,
+      evidenceAccess: packed.note || (packed.evidence ? "Evidence was read from the Shopify Payments REST record because the GraphQL evidence scope is missing. Saving still needs that scope." : "The Shopify app token is missing read_shopify_payments_dispute_evidences, so the saved evidence text could not be read."),
+    });
+    return dispute;
   }
 }
 
