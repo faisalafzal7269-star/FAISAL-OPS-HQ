@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     if (action === "submit") {
       if (body.confirm !== true) return jsonError("Approve the submit step before sending evidence to the card network.");
       const saved = await submitDisputeEvidence(storeId, evidenceId);
-      return jsonOk({ evidence: saved, submitted: true });
+      return jsonOk({ evidence: saved, submitted: Boolean(saved?.submitted || saved?.dispute?.evidenceSentOn) });
     }
     const fields = body.fields && typeof body.fields === "object" && !Array.isArray(body.fields) ? (body.fields as Record<string, unknown>) : {};
     const saved = await saveDisputeEvidence(storeId, evidenceId, fields);
