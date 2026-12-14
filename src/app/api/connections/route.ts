@@ -2,7 +2,7 @@ import { aiVendor } from "@/lib/demo";
 import { ConfigError } from "@/lib/crypto";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
-import { resolveStoredGmail } from "@/lib/gmail";
+import { resolveStoredGmail, saveSendAsStatus } from "@/lib/gmail";
 import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection, testStoreGoogleAds } from "@/lib/providers";
 import {
   getMcc,
@@ -191,7 +191,9 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
   if (provider === "gmail") {
     const gmail = resolveStoredGmail(secret);
     if (!gmail) return { ok: false, message: "Gmail is missing a refresh token or the app OAuth client." };
-    return testGmailConnection(gmail);
+    const tested = await testGmailConnection(gmail);
+    if (tested.sendAs) await saveSendAsStatus(storeId, tested.sendAs);
+    return { ok: tested.ok, message: tested.message };
   }
   if (provider === "shopify") {
     return testShopifyConnection(storeId, {

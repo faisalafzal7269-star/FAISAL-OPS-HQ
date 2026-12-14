@@ -108,6 +108,9 @@ export type ConnectionFields = {
   loginCustomerId: string | null;
   hasDeveloperToken: boolean;
   developerTokenStored: boolean;
+  sendAsVerified: boolean | null;
+  sendAsAlias: string | null;
+  sendAsWarning: string | null;
 };
 
 export type ConnectionPublic = {

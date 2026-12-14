@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { composeDraft, defaultFlags, type DraftContext } from "./drafter";
 import { replySubject } from "./format";
 import { googleAccessToken } from "./google";
+import { readProviderSecret, writeProviderSecret } from "./repository";
 import { requestJson } from "./remote";
 import type { GmailSecret, Language, MessageDTO, OrderSnapshot, StoreDTO } from "./types";
 
@@ -130,27 +131,128 @@ export function resolveStoredGmail(record: Record<string, string> | null | undef
   };
 }
 
-export async function testGmail(secret: GmailSecret): Promise<{ ok: boolean; message: string }> {
+export type SendAsCheck = {
+  alias: string;
+  verified: boolean;
+  displayName: string;
+  warning: string | null;
+};
+
+type SendAsEntry = {
+  sendAsEmail?: string;
+  displayName?: string;
+  verificationStatus?: string;
+};
+
+export function isRawMailbox(email: string): boolean {
+  const host = email.trim().toLowerCase().split("@")[1] ?? "";
+  return host === "gmail.com" || host === "googlemail.com";
+}
+
+export function assessSendAs(alias: string, entries: SendAsEntry[]): SendAsCheck {
+  const trimmed = alias.trim();
+  const wanted = trimmed.toLowerCase();
+  if (!wanted) {
+    return {
+      alias: "",
+      verified: false,
+      displayName: "",
+      warning: "Set a brand sender alias. Mail will not be sent until it is a verified Gmail send-as address.",
+    };
+  }
+  if (isRawMailbox(trimmed)) {
+    return {
+      alias: trimmed,
+      verified: false,
+      displayName: "",
+      warning: `${trimmed} is the mailbox itself. Mail must go out from the brand hello@ alias.`,
+    };
+  }
+  const match = entries.find((entry) => (entry.sendAsEmail || "").trim().toLowerCase() === wanted);
+  if (!match) {
+    return {
+      alias: trimmed,
+      verified: false,
+      displayName: "",
+      warning: `${trimmed} is not a send-as address on this mailbox.`,
+    };
+  }
+  if ((match.verificationStatus || "").toLowerCase() !== "accepted") {
+    return {
+      alias: trimmed,
+      verified: false,
+      displayName: (match.displayName || "").trim(),
+      warning: `${trimmed} is not verified yet. Confirm it in Gmail before sending.`,
+    };
+  }
+  return {
+    alias: trimmed,
+    verified: true,
+    displayName: (match.displayName || "").trim(),
+    warning: null,
+  };
+}
+
+export function formatFromAddress(displayName: string, email: string): string {
+  const name = displayName.trim();
+  if (!name) return email;
+  if (/^[A-Za-z0-9 .'-]+$/.test(name)) return `${name} <${email}>`;
+  const encoded = Buffer.from(name, "utf8").toString("base64");
+  return `=?UTF-8?B?${encoded}?= <${email}>`;
+}
+
+export async function listSendAs(secret: GmailSecret): Promise<{ ok: true; aliases: SendAsEntry[] } | { ok: false; message: string }> {
   const token = await googleAccessToken(secret);
   if (!token.ok) return token;
+  try {
+    const result = await requestJson(
+      "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs",
+      { headers: { Authorization: `Bearer ${token.accessToken}` } },
+      [token.accessToken, secret.clientSecret, secret.refreshToken],
+    );
+    if (!result.ok) {
+      const scope = result.status === 403 ? " The token needs the gmail.settings.basic scope. Connect Google again." : "";
+      return { ok: false, message: `Could not read Gmail send-as addresses (${result.status}).${scope}` };
+    }
+    const aliases =
+      result.json && typeof result.json === "object" && "sendAs" in result.json
+        ? ((result.json as { sendAs?: SendAsEntry[] }).sendAs ?? [])
+        : [];
+    return { ok: true, aliases };
+  } catch {
+    return { ok: false, message: "Could not reach Gmail." };
+  }
+}
+
+export async function saveSendAsStatus(storeId: string, sendAs: SendAsCheck) {
+  const existing = await readProviderSecret(storeId, "gmail");
+  if (!existing) return;
+  await writeProviderSecret(storeId, "gmail", {
+    ...existing,
+    sendAsVerified: sendAs.verified ? "true" : "false",
+    sendAsAlias: sendAs.alias,
+    sendAsDisplayName: sendAs.displayName,
+    sendAsWarning: sendAs.warning ?? "",
+  });
+}
+
+export async function testGmail(secret: GmailSecret): Promise<{ ok: boolean; message: string; sendAs: SendAsCheck | null }> {
+  const token = await googleAccessToken(secret);
+  if (!token.ok) return { ...token, sendAs: null };
   try {
     const profile = await requestJson(
       "https://gmail.googleapis.com/gmail/v1/users/me/profile",
       { headers: { Authorization: `Bearer ${token.accessToken}` } },
       [token.accessToken, secret.clientSecret, secret.refreshToken],
     );
-    if (!profile.ok) return { ok: false, message: `Gmail profile check failed (${profile.status}).` };
-    const email =
-      profile.json && typeof profile.json === "object" && "emailAddress" in profile.json
-        ? String((profile.json as { emailAddress?: string }).emailAddress ?? "")
-        : "";
-    const aliasNote =
-      email && secret.senderAlias && email.toLowerCase() !== secret.senderAlias.toLowerCase()
-        ? ` Token belongs to ${email}. Confirm ${secret.senderAlias} is added as a Gmail send-as alias.`
-        : "";
-    return { ok: true, message: `Gmail accepted the refresh token.${aliasNote}` };
+    if (!profile.ok) return { ok: false, message: `Gmail profile check failed (${profile.status}).`, sendAs: null };
+    const listed = await listSendAs(secret);
+    if (!listed.ok) return { ok: false, message: listed.message, sendAs: null };
+    const sendAs = assessSendAs(secret.senderAlias, listed.aliases);
+    if (!sendAs.verified) return { ok: false, message: sendAs.warning || "Sender alias is not verified.", sendAs };
+    return { ok: true, message: `Sends as ${sendAs.alias}.`, sendAs };
   } catch {
-    return { ok: false, message: "Could not reach Gmail." };
+    return { ok: false, message: "Could not reach Gmail.", sendAs: null };
   }
 }
 
@@ -161,11 +263,19 @@ export async function sendGmail(input: {
   body: string;
   threadId?: string | null;
 }): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  const alias = input.secret.senderAlias.trim();
+  if (!alias || isRawMailbox(alias)) {
+    return { ok: false, message: "Set a verified brand sender alias. Nothing was sent from the Gmail address." };
+  }
+  const listed = await listSendAs(input.secret);
+  if (!listed.ok) return listed;
+  const sendAs = assessSendAs(alias, listed.aliases);
+  if (!sendAs.verified) {
+    return { ok: false, message: sendAs.warning || "That sender alias is not verified. Nothing was sent." };
+  }
+  const from = formatFromAddress(sendAs.displayName, sendAs.alias);
   const token = await googleAccessToken(input.secret);
   if (!token.ok) return token;
-  const from = input.secret.senderAlias.includes("<")
-    ? input.secret.senderAlias
-    : `${input.secret.senderAlias}`;
   try {
     const result = await requestJson(
       "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
