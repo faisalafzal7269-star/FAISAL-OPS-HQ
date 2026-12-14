@@ -3,7 +3,7 @@ import { ConfigError } from "@/lib/crypto";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { resolveStoredGmail } from "@/lib/gmail";
-import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection } from "@/lib/providers";
+import { testCj, testGmailConnection, testMcc, testPayPal, testShopifyConnection, testStoreGoogleAds } from "@/lib/providers";
 import {
   getMcc,
   getStore,
@@ -39,6 +39,13 @@ function text(value: unknown, max: number): string | undefined {
 
 function keep(incoming: string | undefined, previous: string | undefined): string {
   return incoming || previous || "";
+}
+
+function normalizeOptionalAdsId(incoming: string | undefined, previous: string | undefined): string {
+  if (!incoming) return previous || "";
+  const digits = incoming.replace(/\D/g, "");
+  if (digits.length !== 10) throw new Error("Use a 10-digit id in the form XXX-XXX-XXXX.");
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
 }
 
 function normalizeAdsId(value: string): string | null {
@@ -126,6 +133,13 @@ async function handleStoreProvider(
     if (!shopifyCredentialsReady(next)) {
       throw new Error("Shopify needs a myshopify.com domain and either a client ID and secret, or a legacy Admin API access token.");
     }
+  } else if (provider === "google_ads") {
+    next.customerId = normalizeOptionalAdsId(text(credentials.customerId, 40), previous.customerId);
+    next.loginCustomerId = normalizeOptionalAdsId(text(credentials.loginCustomerId, 40), previous.loginCustomerId);
+    next.developerToken = keep(text(credentials.developerToken, 500), previous.developerToken);
+    if (!next.refreshToken) {
+      throw new Error("Connect with Google on the Gmail card before saving Google Ads settings.");
+    }
   } else if (provider === "cj") {
     next.apiKey = keep(text(credentials.apiKey, 2000), previous.apiKey);
     if (!next.apiKey) throw new Error("CJ needs an API key.");
@@ -185,6 +199,24 @@ async function runStoreTest(storeId: string, provider: Provider, secret: Record<
       accessToken: secret.accessToken,
       clientId: secret.clientId,
       clientSecret: secret.clientSecret,
+    });
+  }
+  if (provider === "google_ads") {
+    const developerToken = secret.developerToken?.trim() || process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || "";
+    if (!developerToken) return { ok: false, message: "Needs developer token" };
+    const refreshToken = secret.refreshToken?.trim() || "";
+    const useApp = secret.useAppClient === "true";
+    const clientId = (useApp ? process.env.GOOGLE_CLIENT_ID : secret.clientId)?.trim() ?? "";
+    const clientSecret = (useApp ? process.env.GOOGLE_CLIENT_SECRET : secret.clientSecret)?.trim() ?? "";
+    if (!refreshToken || !clientId || !clientSecret) {
+      return { ok: false, message: "Connect with Google before testing Google Ads." };
+    }
+    return testStoreGoogleAds({
+      clientId,
+      clientSecret,
+      refreshToken,
+      developerToken,
+      loginCustomerId: secret.loginCustomerId,
     });
   }
   if (provider === "cj") return testCj({ apiKey: secret.apiKey });

@@ -614,6 +614,10 @@ function blankFields(provider: Provider, store: StoreDTO | null): ConnectionFiel
     hasApiKey: false,
     connectedEmail: null,
     useAppClient: false,
+    customerId: null,
+    loginCustomerId: null,
+    hasDeveloperToken: Boolean(process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()),
+    developerTokenStored: false,
   };
 }
 
@@ -630,6 +634,18 @@ function fieldsFromSecret(provider: Provider, secret: Record<string, string>, st
       hasRefreshToken: Boolean(secret.refreshToken),
       connectedEmail: secret.connectedEmail || null,
       useAppClient: secret.useAppClient === "true",
+    };
+  }
+  if (provider === "google_ads") {
+    return {
+      ...base,
+      connectedEmail: secret.connectedEmail || null,
+      useAppClient: secret.useAppClient === "true",
+      hasRefreshToken: Boolean(secret.refreshToken),
+      customerId: secret.customerId || null,
+      loginCustomerId: secret.loginCustomerId || null,
+      hasDeveloperToken: Boolean(secret.developerToken?.trim() || process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim()),
+      developerTokenStored: Boolean(secret.developerToken?.trim()),
     };
   }
   if (provider === "shopify") {
