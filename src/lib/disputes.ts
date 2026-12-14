@@ -14,7 +14,6 @@ const LIST_QUERY = `query DisputeList {
         evidenceSentOn
         amount { amount currencyCode }
         reasonDetails { reason networkReasonCode }
-        disputeEvidence { id submitted }
         order { id name }
       }
     }
@@ -173,7 +172,7 @@ function mapSummary(node: Record<string, unknown>): DisputeSummary {
     currency: amount?.currencyCode || null,
     evidenceDueBy: (node.evidenceDueBy as string) || null,
     evidenceSentOn: (node.evidenceSentOn as string) || null,
-    evidenceSubmitted: Boolean(evidence?.submitted),
+    evidenceSubmitted: Boolean(evidence?.submitted || node.evidenceSentOn),
     evidenceId: evidence?.id || null,
   };
 }
@@ -184,10 +183,59 @@ export async function listDisputes(storeId: string): Promise<DisputeSummary[]> {
   return nodes.map(mapSummary);
 }
 
+const DETAIL_WITHOUT_EVIDENCE = `query DisputeDetail($id: ID!) {
+  dispute(id: $id) {
+    id
+    status
+    type
+    initiatedAt
+    evidenceDueBy
+    evidenceSentOn
+    finalizedOn
+    amount { amount currencyCode }
+    reasonDetails { reason networkReasonCode }
+    order {
+      id
+      name
+      email
+      createdAt
+      displayFinancialStatus
+      displayFulfillmentStatus
+      currentTotalPriceSet { shopMoney { amount currencyCode } }
+      billingAddress { name address1 address2 city province zip country phone }
+      shippingAddress { name address1 address2 city province zip country phone }
+      customer {
+        numberOfOrders
+        orders(first: 15, sortKey: CREATED_AT, reverse: true) {
+          nodes { name createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } } }
+        }
+      }
+      transactions {
+        id
+        kind
+        status
+        gateway
+        amountSet { shopMoney { amount currencyCode } }
+        paymentDetails { __typename ... on CardPaymentDetails { avsResultCode cvvResultCode paymentMethodName name company } }
+      }
+      fulfillments { status displayStatus trackingInfo { number company url } events(first: 25) { nodes { status happenedAt message city province country } } }
+      risks { level message }
+    }
+  }
+}`;
+
 export async function getDispute(storeId: string, id: string) {
-  const data = await run<{ dispute?: Record<string, unknown> | null }>(storeId, DETAIL_QUERY, { id });
-  if (!data.dispute) throw new Error("Dispute not found.");
-  return data.dispute;
+  try {
+    const data = await run<{ dispute?: Record<string, unknown> | null }>(storeId, DETAIL_QUERY, { id });
+    if (!data.dispute) throw new Error("Dispute not found.");
+    return data.dispute;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!/access denied|read_shopify_payments_dispute_evidences/i.test(message)) throw error;
+    const data = await run<{ dispute?: Record<string, unknown> | null }>(storeId, DETAIL_WITHOUT_EVIDENCE, { id });
+    if (!data.dispute) throw new Error("Dispute not found.");
+    return { ...data.dispute, evidenceAccess: "The Shopify app token is missing read_shopify_payments_dispute_evidences, so the saved evidence text could not be read." };
+  }
 }
 
 export async function findDisputeByOrderName(storeId: string, orderName: string) {
