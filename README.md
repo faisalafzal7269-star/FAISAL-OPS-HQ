@@ -141,6 +141,8 @@ Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. If both are set, OpenAI is used unl
 - Store secrets are encrypted before insert. API responses contain masks such as `abc••••yz`, never the token.
 - Send uses the customer address on the ticket and the store's sender alias. The confirmation modal is what gets sent.
 - Demo mode is the only time sign-in is skipped. Do not leave `DEMO_MODE=true` once the owner login works.
+- Outside demo mode, every page except `/login`, `/access-denied`, and `/api/*` redirects to `/login` unless the session email is `OWNER_EMAIL`. Data APIs still return 401.
+- Outside demo mode the app only creates missing store rows. It does not load sample tickets and it does not delete other stores.
 - There is no delete button for stores or campaigns. Sample data uses `@example.com` addresses.
 
 ## Layout

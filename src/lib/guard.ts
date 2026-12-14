@@ -1,5 +1,5 @@
 import { auth } from "./auth";
-import { isDemoMode } from "./demo";
+import { isDemoMode, isOwnerEmail } from "./demo";
 import { jsonError } from "./http";
 
 export async function rejectIfUnauthorized() {
@@ -9,9 +9,7 @@ export async function rejectIfUnauthorized() {
   }
   try {
     const session = await auth();
-    const owner = (process.env.OWNER_EMAIL ?? "").toLowerCase().trim();
-    const email = session?.user?.email?.toLowerCase().trim() ?? "";
-    if (!owner || email !== owner) return jsonError("Unauthorized", 401);
+    if (!isOwnerEmail(session?.user?.email)) return jsonError("Unauthorized", 401);
     return null;
   } catch {
     return jsonError("Unauthorized", 401);

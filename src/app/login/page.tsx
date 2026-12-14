@@ -2,15 +2,21 @@ import { redirect } from "next/navigation";
 import { GoogleSignInButton } from "@/components/auth-buttons";
 import { BrandMark } from "@/components/ui";
 import { auth } from "@/lib/auth";
-import { isDemoMode } from "@/lib/demo";
+import { isDemoMode, isOwnerEmail } from "@/lib/demo";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   if (isDemoMode()) redirect("/");
   const session = await auth();
-  const owner = (process.env.OWNER_EMAIL ?? "").toLowerCase().trim();
-  if (session?.user?.email?.toLowerCase() === owner && owner) redirect("/");
+  if (isOwnerEmail(session?.user?.email)) redirect("/");
+  const params = await searchParams;
+  const denied = params.error === "AccessDenied";
+  const owner = (process.env.OWNER_EMAIL ?? "").trim();
 
   return (
     <main className="grid min-h-screen place-items-center bg-slate-50 px-4">
@@ -20,6 +26,11 @@ export default async function LoginPage() {
         <p className="mt-2 text-sm leading-6 text-slate-600">
           Private sign-in. Only the Google account in OWNER_EMAIL can open this HQ. Any other account is refused.
         </p>
+        {denied && (
+          <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
+            That Google account cannot open this HQ. Continue with the owner Gmail.
+          </p>
+        )}
         {!owner && (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
             Set OWNER_EMAIL before signing in. Until then every Google account is denied.
