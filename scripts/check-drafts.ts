@@ -124,8 +124,15 @@ if (
 ) {
   throw new Error("BLANK19 delivery ticket should warn that it is in transit without treating it as a cancellation.");
 }
-if (data.stores.find((store) => store.id === "store_blank19")?.shopDomain !== "blank19-t3p1nd4r.myshopify.com") {
-  throw new Error("BLANK19 Shopify domain is missing.");
+const expectedDomains: Record<string, string> = {
+  store_curvay: "thecurvay.myshopify.com",
+  store_drenn: "thedrenn-cnftwdyz.myshopify.com",
+  store_blank19: "blank19-t3p1nd4r.myshopify.com",
+};
+for (const [id, domain] of Object.entries(expectedDomains)) {
+  if (data.stores.find((store) => store.id === id)?.shopDomain !== domain) {
+    throw new Error(`Shopify domain for ${id} should be ${domain}.`);
+  }
 }
 
 console.log("Draft policy checks passed.");
