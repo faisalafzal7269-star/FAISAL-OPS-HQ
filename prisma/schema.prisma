@@ -200,6 +200,20 @@ model TechnicianProposal {
   @@index([storeId, status])
 }
 
+model DisputeDraft {
+  id        String   @id
+  storeId   String
+  disputeId String
+  orderName String
+  fields    Json
+  tracking  Json
+  caseNote  String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storeId, disputeId])
+}
+
 model PnlAudit {
   id        String   @id @default(cuid())
   storeId   String
