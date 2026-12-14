@@ -102,6 +102,8 @@ export type ConnectionFields = {
   hasRefreshToken: boolean;
   hasAccessToken: boolean;
   hasApiKey: boolean;
+  connectedEmail: string | null;
+  useAppClient: boolean;
 };
 
 export type ConnectionPublic = {

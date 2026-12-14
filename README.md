@@ -88,12 +88,17 @@ Open **Connections & MCC**, pick the store, and save each card. Values are maske
 
 **Gmail (per store)**
 
-1. Enable the Gmail API on the same Google Cloud project, or another one.
-2. Create a refresh token with `access_type=offline` and `prompt=consent`, and these scopes: `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.send`.
-3. The OAuth Playground can issue that token: use your client ID and secret, authorize those two scopes, and exchange the code. Copy the refresh token.
-4. Save client ID, client secret, refresh token, and the sender alias (`hello@curvay.co.uk`, `hello@thedrenn.co.uk`, or the alias for that store).
-5. The alias must be added in Gmail as a "Send mail as" address if it is not the token's primary mailbox.
-6. **Sync inbox now** pulls recent inbox threads. **Test connection** only checks the token.
+Use **Connect with Google** on the store's Gmail card. That flow uses the same Google Cloud OAuth client as HQ sign-in (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) but it is not the owner login: any Google account can be connected, including `curvayofficial@gmail.com`, `thedrennstore@gmail.com`, and the BLANK19 inbox.
+
+Add this authorized redirect URI on that OAuth client:
+
+`https://faisal-ops-hq.vercel.app/api/connections/gmail/callback`
+
+For local development also add `http://localhost:3000/api/connections/gmail/callback`. The live redirect is `AUTH_URL` plus `/api/connections/gmail/callback`. If `AUTH_URL` is the production origin, that production URI is the one Google must accept.
+
+In the same Google Cloud project, enable the **Gmail API**. On the OAuth consent screen add the scopes `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/gmail.send`, and `https://www.googleapis.com/auth/gmail.modify`. While the app is in Testing, add every brand inbox (and the owner Gmail) as a test user. `gmail.send` and `gmail.modify` are restricted scopes, so a published app needs Google's verification before accounts outside the test-user list can grant them.
+
+The card shows **Connected as** the Google address that granted access. The sender alias stays editable and defaults to `hello@curvay.co.uk` and `hello@thedrenn.co.uk`. BLANK19's alias stays blank until you set it. The alias must exist as a Gmail "Send mail as" address when it is not the connected mailbox. **Sync inbox now** pulls recent threads. Manual client ID, secret, and refresh token remain under **Advanced**.
 
 **Shopify**
 
@@ -109,11 +114,11 @@ If Shopify rejects the API version, set `SHOPIFY_API_VERSION` to the current qua
 
 **CJ Dropshipping**
 
-Save the API key from the CJ account. It is stored for Phase 2 cost of goods and is not used by the inbox. **Test connection** asks CJ to accept the key.
+There is one CJ account for every store. Saving the API key with **Use for all stores** (on by default) copies that encrypted key onto each store. It is stored for Phase 2 cost of goods and is not used by the inbox. **Test connection** asks CJ to accept the key.
 
 **PayPal**
 
-Create a REST app in the PayPal developer dashboard. Save the client ID, secret, and Live or Sandbox. **Test connection** requests an access token and does not return it to the browser.
+PayPal is only used for Curvay. The card is marked "Not used" on The Drenn and BLANK19. For Curvay, create a REST app in the PayPal developer dashboard. Save the client ID, secret, and Live or Sandbox. **Test connection** requests an access token and does not return it to the browser.
 
 **Google Ads MCC (shared)**
 

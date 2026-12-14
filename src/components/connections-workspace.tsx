@@ -8,11 +8,12 @@ import { Button, Pill, api, cn } from "./ui";
 type FormState = Record<string, string>;
 
 const BLURBS: Record<Provider, string> = {
-  gmail: "OAuth client plus a refresh token with gmail.readonly and gmail.send. The sender alias is the From address, for example hello@curvay.co.uk.",
+  gmail:
+    "Connect the brand Gmail with Google. The sender alias is the From address, for example hello@curvay.co.uk. Manual tokens stay under Advanced.",
   shopify:
     "Store domain plus the Dev Dashboard client ID and secret. The HQ exchanges those for a short-lived Admin API token. A legacy permanent access token still works if you have one.",
-  cj: "API key, saved encrypted for Phase 2 cost of goods. The inbox does not call CJ.",
-  paypal: "Client ID and secret for dispute monitoring. Choose live or sandbox.",
+  cj: "One CJ account is shared by every store. The key is saved encrypted for Phase 2 cost of goods. The inbox does not call CJ.",
+  paypal: "Client ID and secret for dispute monitoring. Curvay only. Choose live or sandbox.",
 };
 
 export function ConnectionsWorkspace({
@@ -45,7 +46,7 @@ export function ConnectionsWorkspace({
           {connections.map((connection) => (
             <ConnectionCard
               key={connection.provider}
-              storeId={store.id}
+              store={store}
               suggestedDomain={store.shopDomain}
               connection={connection}
               onReload={onReload}
@@ -61,23 +62,26 @@ export function ConnectionsWorkspace({
 }
 
 function ConnectionCard({
-  storeId,
+  store,
   suggestedDomain,
   connection,
   onReload,
   onNotify,
   onSync,
 }: {
-  storeId: string;
+  store: StoreDTO;
   suggestedDomain: string | null;
   connection: ConnectionPublic;
   onReload: () => Promise<void>;
   onNotify: (message: string, tone?: "ok" | "warn") => void;
   onSync: () => Promise<void>;
 }) {
+  const storeId = store.id;
   const [form, setForm] = useState<FormState>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const [shareCj, setShareCj] = useState(true);
 
   useEffect(() => {
     setForm({
@@ -101,7 +105,13 @@ function ConnectionCard({
       }
       const response = await api<{ message?: string; test?: { message: string } | null }>("/api/connections", {
         method: "POST",
-        body: JSON.stringify({ storeId, provider: connection.provider, action, credentials }),
+        body: JSON.stringify({
+          storeId,
+          provider: connection.provider,
+          action,
+          credentials,
+          applyToAllStores: connection.provider === "cj" ? shareCj : undefined,
+        }),
       });
       setResult(response.test?.message || response.message || "Done.");
       onNotify(response.test?.message || response.message || "Saved.", action === "test" && response.test && !response.message ? "ok" : "ok");
@@ -132,10 +142,31 @@ function ConnectionCard({
       <div className="mt-3 space-y-2">
         {connection.provider === "gmail" && (
           <>
-            <Field label="OAuth client ID" value={form.clientId ?? ""} onChange={(value) => set("clientId", value)} placeholder={connection.fields.clientIdMasked ?? ""} />
-            <SecretField label="OAuth client secret" saved={connection.fields.hasClientSecret} value={form.clientSecret ?? ""} onChange={(value) => set("clientSecret", value)} />
-            <SecretField label="Refresh token" saved={connection.fields.hasRefreshToken} value={form.refreshToken ?? ""} onChange={(value) => set("refreshToken", value)} />
-            <Field label="Sender alias" value={form.senderAlias ?? ""} onChange={(value) => set("senderAlias", value)} />
+            {connection.fields.connectedEmail && (
+              <p className="text-sm font-medium text-emerald-800">Connected as {connection.fields.connectedEmail}</p>
+            )}
+            <a
+              href={`/api/connections/gmail/start?storeId=${encodeURIComponent(storeId)}`}
+              className="inline-flex items-center justify-center rounded-lg bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              Connect with Google
+            </a>
+            <Field
+              label="Sender alias"
+              value={form.senderAlias ?? ""}
+              onChange={(value) => set("senderAlias", value)}
+              placeholder={store.brandKey === "blank19" ? "Leave blank until the inbox alias is ready" : "hello@brand.com"}
+            />
+            <button type="button" className="text-xs font-medium text-slate-500 underline" onClick={() => setAdvanced((open) => !open)}>
+              {advanced ? "Hide advanced" : "Advanced"}
+            </button>
+            {advanced && (
+              <>
+                <Field label="OAuth client ID" value={form.clientId ?? ""} onChange={(value) => set("clientId", value)} placeholder={connection.fields.clientIdMasked ?? "Uses the HQ Google client"} />
+                <SecretField label="OAuth client secret" saved={connection.fields.hasClientSecret && !connection.fields.useAppClient} value={form.clientSecret ?? ""} onChange={(value) => set("clientSecret", value)} />
+                <SecretField label="Refresh token" saved={connection.fields.hasRefreshToken} value={form.refreshToken ?? ""} onChange={(value) => set("refreshToken", value)} />
+              </>
+            )}
           </>
         )}
         {connection.provider === "shopify" && (
@@ -147,9 +178,18 @@ function ConnectionCard({
           </>
         )}
         {connection.provider === "cj" && (
-          <SecretField label="API key" saved={connection.fields.hasApiKey} value={form.apiKey ?? ""} onChange={(value) => set("apiKey", value)} hint={connection.fields.apiKeyMasked} />
+          <>
+            <SecretField label="API key" saved={connection.fields.hasApiKey} value={form.apiKey ?? ""} onChange={(value) => set("apiKey", value)} hint={connection.fields.apiKeyMasked} />
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={shareCj} onChange={(event) => setShareCj(event.target.checked)} />
+              Use for all stores
+            </label>
+          </>
         )}
-        {connection.provider === "paypal" && (
+        {connection.provider === "paypal" && store.brandKey !== "curvay" && (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">Not used. PayPal dispute monitoring is only set up for Curvay.</p>
+        )}
+        {connection.provider === "paypal" && store.brandKey === "curvay" && (
           <>
             <Field label="Client ID" value={form.clientId ?? ""} onChange={(value) => set("clientId", value)} placeholder={connection.fields.clientIdMasked ?? ""} />
             <SecretField label="Secret" saved={connection.fields.hasClientSecret} value={form.clientSecret ?? ""} onChange={(value) => set("clientSecret", value)} />
@@ -175,36 +215,42 @@ function ConnectionCard({
         <p className="mt-2 text-xs text-amber-800">Held in this server process only. Add Postgres to encrypt it at rest.</p>
       )}
       {result && <p className="mt-2 text-xs leading-5 text-slate-600">{result}</p>}
-      <div className="mt-3 flex gap-2">
-        <Button variant="secondary" type="button" disabled={busy !== null} onClick={() => void submit("save")}>
-          {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          Save
-        </Button>
-        {connection.provider === "gmail" ? (
-          <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
-            Test connection
+      {connection.provider === "paypal" && store.brandKey !== "curvay" ? (
+        <div className="mt-3">
+          <Pill>Not used</Pill>
+        </div>
+      ) : (
+        <div className="mt-3 flex gap-2">
+          <Button variant="secondary" type="button" disabled={busy !== null} onClick={() => void submit("save")}>
+            {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Save
           </Button>
-        ) : null}
-        {connection.provider === "gmail" && (
-          <Button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => {
-              setBusy("sync");
-              void onSync().finally(() => setBusy(null));
-            }}
-          >
-            {busy === "sync" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Sync inbox now
-          </Button>
-        )}
-        {connection.provider !== "gmail" && (
-          <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
-            {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Test connection
-          </Button>
-        )}
-      </div>
+          {connection.provider === "gmail" ? (
+            <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
+              Test connection
+            </Button>
+          ) : null}
+          {connection.provider === "gmail" && (
+            <Button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => {
+                setBusy("sync");
+                void onSync().finally(() => setBusy(null));
+              }}
+            >
+              {busy === "sync" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Sync inbox now
+            </Button>
+          )}
+          {connection.provider !== "gmail" && (
+            <Button type="button" disabled={busy !== null} onClick={() => void submit("test")}>
+              {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Test connection
+            </Button>
+          )}
+        </div>
+      )}
     </article>
   );
 }

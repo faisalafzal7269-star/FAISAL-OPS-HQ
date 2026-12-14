@@ -1,9 +1,8 @@
-import { sendGmail } from "@/lib/gmail";
+import { resolveStoredGmail, sendGmail } from "@/lib/gmail";
 import { rejectIfUnauthorized } from "@/lib/guard";
 import { jsonError, jsonOk, readBody } from "@/lib/http";
 import { addOutboundMessage, getStore, getTicketRecord, readProviderSecret } from "@/lib/repository";
 import { clip } from "@/lib/format";
-import type { GmailSecret } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,8 +23,9 @@ export async function POST(request: Request) {
     if (!store) return jsonError("Store not found.", 404);
 
     const secret = await readProviderSecret(store.id, "gmail");
-    const fromAlias = secret?.senderAlias || store.senderAlias;
-    if (!secret?.refreshToken || !secret.clientId || !secret.clientSecret) {
+    const gmail = resolveStoredGmail(secret);
+    const fromAlias = gmail?.senderAlias || secret?.senderAlias || store.senderAlias;
+    if (!gmail) {
       const updated = await addOutboundMessage(ticket.id, {
         fromName: store.name,
         fromEmail: fromAlias,
@@ -39,14 +39,8 @@ export async function POST(request: Request) {
       });
     }
 
-    const gmail: GmailSecret = {
-      clientId: secret.clientId,
-      clientSecret: secret.clientSecret,
-      refreshToken: secret.refreshToken,
-      senderAlias: fromAlias,
-    };
     const sent = await sendGmail({
-      secret: gmail,
+      secret: { ...gmail, senderAlias: fromAlias },
       to: ticket.customerEmail,
       subject: subject || ticket.draftSubject,
       body: messageBody,

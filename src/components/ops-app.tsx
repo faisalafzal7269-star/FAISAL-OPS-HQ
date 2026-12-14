@@ -150,6 +150,22 @@ export function OpsApp({
   }, [tickets, stores, activeId]);
 
   useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(window.location.search);
+    const gmail = params.get("gmail");
+    if (gmail !== "ok" && gmail !== "error") return;
+    const storeId = params.get("storeId");
+    if (storeId) {
+      setActiveId(storeId);
+      void loadConnections(storeId);
+    }
+    setWorkspace("connections");
+    const message = params.get("message") || (gmail === "ok" ? "Gmail connected." : "Gmail connection failed.");
+    notify(message, gmail === "ok" ? "ok" : "warn");
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [loading]);
+
+  useEffect(() => {
     function onPointer(event: MouseEvent) {
       if (!switcherRef.current?.contains(event.target as Node)) setSwitcherOpen(false);
     }
